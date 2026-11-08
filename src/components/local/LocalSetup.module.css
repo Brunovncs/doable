@@ -1,0 +1,169 @@
+.panel {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.title {
+  font-size: var(--text-lg);
+  font-weight: 500;
+}
+
+.subtitle {
+  font-size: var(--text-base);
+  font-weight: 500;
+}
+
+.block {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.status {
+  font-size: var(--text-sm);
+}
+
+.statusRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.activeNote {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--success);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.hint {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.hardware {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.hardware > svg {
+  margin-top: 2px;
+}
+
+.modelRow[data-selected] {
+  background: var(--accent-subtle);
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.loadState {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.controlRow {
+  flex-wrap: wrap;
+}
+
+/* Em telas estreitas o seletor desce para a linha de baixo em vez de espremer o título. */
+.controlRow > :first-child {
+  min-width: 200px;
+}
+
+.download {
+  display: grid;
+  grid-template-columns: minmax(120px, 280px) auto;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+
+.errorText {
+  color: var(--danger);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.field {
+  max-width: 420px;
+}
+
+.address {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 420px;
+}
+
+.linkButton {
+  width: fit-content;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-strong);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .linkButton:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+.advancedToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: fit-content;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .advancedToggle:hover {
+    color: var(--foreground);
+  }
+}
+
+.chevron {
+  transition: transform var(--duration-standard) var(--ease-standard);
+}
+
+.chevron[data-open="true"] {
+  transform: rotate(180deg);
+}
+
+.advanced {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+}

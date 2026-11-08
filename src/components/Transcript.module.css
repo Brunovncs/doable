@@ -1,0 +1,428 @@
+.list {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  min-width: 0;
+  animation: enter var(--duration-standard) var(--ease-enter) both;
+}
+
+.item[data-kind="step"] + .item[data-kind="step"] {
+  margin-top: calc(var(--space-3) * -1);
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.user {
+  width: fit-content;
+  max-width: min(80%, 560px);
+  margin-left: auto;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-panel);
+  background: var(--accent-subtle);
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+}
+
+.agent {
+  display: flex;
+  gap: var(--space-3);
+  max-width: 68ch;
+}
+
+.agentIcon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--accent);
+}
+
+.agentText {
+  font-size: var(--text-base);
+  line-height: 1.5;
+}
+
+.step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-left: 2px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.stepLabel {
+  min-width: 0;
+}
+
+.step[data-status="running"] .stepLabel {
+  color: var(--foreground);
+}
+
+.stepDetail {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: var(--text-xs);
+}
+
+.spinner {
+  flex: none;
+  color: var(--accent);
+  animation: spin 900ms linear infinite;
+}
+
+.done {
+  flex: none;
+  color: var(--success);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.prompt {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+
+.promptToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.promptToggle > span {
+  display: grid;
+  gap: 2px;
+}
+
+.promptTitle {
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.promptHint {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.chevron {
+  flex: none;
+  color: var(--text-muted);
+  transition: transform var(--duration-standard) var(--ease-standard);
+}
+
+.chevron[data-open="true"] {
+  transform: rotate(180deg);
+}
+
+.approval {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 600px;
+  padding: var(--space-5);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+
+.approval[data-status="pending"] {
+  border-color: var(--accent);
+}
+
+.approvalHead {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.approvalIcon {
+  flex: none;
+  color: var(--accent);
+}
+
+.approvalText {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.approvalTitle {
+  font-size: var(--text-base);
+  font-weight: 500;
+}
+
+.approvalDetail {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.approvalActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.result {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 600px;
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+
+.resultTitle {
+  font-size: var(--text-base);
+  font-weight: 500;
+}
+
+.resultList {
+  display: grid;
+  margin: 0;
+}
+
+.resultRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: 40px;
+  font-size: var(--text-sm);
+}
+
+.resultRow + .resultRow {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.resultRow dt {
+  color: var(--text-secondary);
+}
+
+.resultRow dd {
+  margin: 0;
+}
+
+.resultValue {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.suggestions {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--space-3);
+  padding-left: calc(20px + var(--space-3));
+}
+
+.suggestion {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-standard), transform var(--duration-instant) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .suggestion:hover {
+    border-color: var(--accent);
+  }
+}
+
+.suggestion:active {
+  transform: scale(0.985);
+}
+
+.suggestionIcon {
+  flex: none;
+  color: var(--accent);
+}
+
+.suggestionText {
+  display: grid;
+  gap: 2px;
+}
+
+.suggestionName {
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.suggestionSummary {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .item {
+    animation: none;
+  }
+
+  .spinner {
+    animation-duration: 2400ms;
+  }
+}
+
+@media (max-width: 760px) {
+  .suggestions {
+    padding-left: 0;
+  }
+}
+
+.limit {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 600px;
+}
+
+
+.agentText[data-streaming] > :last-child::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  border-radius: 2px;
+  background: var(--accent);
+  animation: blink 1s steps(2) infinite;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.thinking {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 68ch;
+}
+
+.thinkingToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: fit-content;
+  padding: 0 0 0 2px;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.thinkingIcon {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.thinkingText {
+  max-height: 280px;
+  overflow: auto;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-left: 2px solid var(--border);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.toolStep {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.toolStep > .step {
+  width: fit-content;
+  max-width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.toolDetail {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 680px;
+  min-width: 0;
+}
+
+.stepMs {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.failed {
+  flex: none;
+  color: var(--danger);
+}
+
+.json {
+  display: grid;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.jsonTitle {
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.jsonBody {
+  max-height: 320px;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  overflow: auto;
+  color: var(--foreground);
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.approvalDetail {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+

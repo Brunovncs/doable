@@ -1,0 +1,38 @@
+.hero {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 760px;
+}
+
+.composer {
+  margin-top: var(--space-2);
+}
+
+.examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: calc(var(--space-2) * -1);
+}
+
+.quickGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--space-4);
+}
+
+.search {
+  width: min(100%, 320px);
+}
+
+.runRow {
+  color: inherit;
+  text-decoration: none;
+  transition: background-color var(--duration-instant) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .runRow:hover {
+    background: var(--surface-muted);
+  }
+}

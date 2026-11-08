@@ -1,0 +1,35 @@
+.root {
+  display: grid;
+  gap: var(--space-3);
+  font-size: var(--text-base);
+  line-height: 1.55;
+}
+
+.paragraph,
+.heading {
+  margin: 0;
+}
+
+.heading {
+  font-weight: 500;
+}
+
+.list {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: var(--space-5);
+}
+
+.root strong {
+  font-weight: 500;
+}
+
+.root code {
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: var(--surface-muted);
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}

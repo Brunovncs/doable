@@ -1,0 +1,25 @@
+.body {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.link {
+  display: block;
+  padding: var(--space-3);
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius-panel) - 8px);
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: var(--text-xs);
+}
+
+.actions {
+  display: flex;
+}
+
+.note {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}

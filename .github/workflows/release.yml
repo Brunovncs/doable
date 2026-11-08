@@ -1,0 +1,81 @@
+name: Release
+
+# Uma tag vX.Y.Z publica o release. Rodar à mão (workflow_dispatch) só compila e guarda o instalador como artefato.
+#
+# Segredos:
+#   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD  assinam as atualizações (chave em ~/.tauri/doable.key)
+#   RELEASES_TOKEN (opcional)  token com acesso ao repositório público de releases
+# Variável:
+#   RELEASES_REPO (opcional)  repositório público onde o release é publicado. O código é privado, e o app só
+#                             consegue baixar atualizações de um lugar público. Sem ela, publica neste repositório.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Tag, versões e CHANGELOG batem
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: node scripts/version.mjs check "$GITHUB_REF_NAME"
+
+  windows:
+    name: Instalador Windows
+    needs: version
+    if: always() && (needs.version.result == 'success' || needs.version.result == 'skipped')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: src-tauri
+          shared-key: release
+      - name: Notas do release (seção do CHANGELOG)
+        id: notes
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '$0 == "## " v {found=1; next} /^## / {found=0} found' CHANGELOG.md > notes.md
+          {
+            echo "body<<DOABLE_NOTES"
+            cat notes.md
+            echo "DOABLE_NOTES"
+          } >> "$GITHUB_OUTPUT"
+      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN || secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          # Sem tag (execução manual) o action só compila; com tag, cria o release com o instalador e o latest.json.
+          tagName: ${{ github.event_name == 'push' && github.ref_name || '' }}
+          releaseName: Doable ${{ github.ref_name }}
+          releaseBody: ${{ steps.notes.outputs.body }}
+          releaseDraft: false
+          owner: ${{ github.repository_owner }}
+          repo: ${{ vars.RELEASES_REPO || github.event.repository.name }}
+          uploadUpdaterJson: true
+          uploadWorkflowArtifacts: true

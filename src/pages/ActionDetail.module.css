@@ -1,0 +1,97 @@
+.top {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.icon {
+  flex: none;
+  margin-top: 8px;
+  color: var(--accent);
+}
+
+.headText {
+  display: grid;
+  flex: 1;
+  min-width: min(100%, 320px);
+  gap: var(--space-2);
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.publisher,
+.rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.verified {
+  color: var(--accent);
+}
+
+.cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.description {
+  max-width: 68ch;
+  font-size: var(--text-lg);
+  line-height: 1.5;
+}
+
+.access {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.access li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.check {
+  flex: none;
+  color: var(--accent);
+}
+
+.by {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.command {
+  width: fit-content;
+  max-width: 100%;
+  margin-top: var(--space-1);
+  padding: 2px 8px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
