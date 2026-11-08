@@ -23,6 +23,18 @@ cargo test --lib print_real_tools -- --ignored --nocapture   # roda as ferrament
 python docs/simulacoes/tooltest-local.py qwen3.6-35b-a3b    # loop de ferramentas direto no LM Studio
 ```
 
+## Releases e atualização automática
+
+1. Atualize o `CHANGELOG.md`: troque `## Unreleased` por `## X.Y.Z`.
+2. `npm run version:set X.Y.Z` (troca a versão em `package.json`, `tauri.conf.json` e `Cargo.toml`) e `cargo check` em `src-tauri` para o `Cargo.lock` acompanhar.
+3. Commit, `git tag vX.Y.Z` e `git push --follow-tags`.
+
+O workflow `Release` confere se tag, versões e CHANGELOG batem, compila o instalador NSIS assinado e publica o release com o `latest.json`. Rodar o workflow à mão só compila e guarda o instalador como artefato, sem publicar.
+
+O app procura atualização ao abrir, a cada 30 minutos e ao voltar para a janela (desligável em Configurações → Atualizações). O aviso aparece na barra lateral: "Atualizar", "Atualizando 40%" e "Reiniciar". As atualizações são assinadas com a chave em `~/.tauri/doable.key`; sem ela não dá para atualizar quem já instalou, então guarde um backup.
+
+**Repositório privado:** o app só consegue baixar atualizações de um lugar público. O endpoint aponta para `Brunovncs/doable-releases`. Para ligar: crie esse repositório público com um README, crie um token com acesso a ele e configure no repositório do código o segredo `RELEASES_TOKEN` e a variável `RELEASES_REPO=doable-releases`.
+
 ## Onde está cada coisa
 
 | Caminho | O quê |

@@ -39,6 +39,16 @@
 - **Regras impostas em código, não no prompt:** explicar antes de propor mudança, sugerir ações encerra o chat, raciocínio desligado por padrão. Medições em `05-ia-local.md`.
 - **Mudaria de ideia se:** o loop precisar continuar com o app fechado ou em segundo plano (aí ele desce para o Rust, ver P-001).
 
+### D-009 · MCP de verdade no desktop, com cache e dados só do Doable · 08/11/2026
+- **O quê:** o Rust roda MCPs públicos por stdio (`npx -y <pacote>@<versão fixa>`) com um cache npm e uma pasta de dados próprios (`%LOCALAPPDATA%\app.doable.desktop\mcp`). O webview só escolhe pacote e argumentos validados; caminhos entram por marcadores (`{downloads}`, `{data}`). Testado com o agenticdisk instalado do zero pela IA (ver `05-ia-local.md`).
+- **Regra de permissão:** instalar MCP da comunidade pede permissão; ferramenta que não se declara só de leitura (`readOnlyHint`) pede confirmação, com o texto exato da prévia quando o MCP fornece (`confirm`).
+- **Mudaria de ideia se:** os MCPs precisarem de isolamento mais forte que "processo do usuário" (aí, sandbox por MCP ou só servidores remotos).
+
+### D-010 · Repositório privado, releases assinados, atualização automática · 08/11/2026
+- **O quê:** `github.com/Brunovncs/doable` (privado). CI em todo push (tipos, lint, build, `cargo fmt`, `clippy -D warnings`, testes). Tag `vX.Y.Z` gera o instalador NSIS assinado e o `latest.json` com o `tauri-action`. O app procura atualização ao abrir, a cada 30 min e ao voltar para a janela, e mostra "Atualizar / Atualizando 40% / Reiniciar" na barra lateral, no modelo do Ciranda.
+- **Pendência:** com o código privado, o app de quem usa não consegue ler os Releases. O workflow publica num repositório público de releases quando a variável `RELEASES_REPO` existir. O endpoint do app já aponta para `Brunovncs/doable-releases`, que ainda não foi criado (decisão sua).
+- **Chave de assinatura:** `~/.tauri/doable.key` (senha em `doable.key.password`), também nos segredos do repositório. Perder a chave impede atualizar quem já instalou.
+
 ### D-005 · Fase atual = só front com dados simulados · 08/11/2026
 - Marketplace, botões, execução do agente e chat são simulados (`src/data/catalog.ts`, `src/sim/script.ts`). Estado em `localStorage`.
 - Tagline "Make anything doable" mantida.

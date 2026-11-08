@@ -58,6 +58,16 @@ export function transition(state: UpdateState, event: UpdateEvent): UpdateState 
   }
 }
 
+/** O plugin responde em inglês; os erros que a pessoa pode ver ganham uma frase em português. */
+function friendly(error: unknown): string {
+  const text = errorText(error);
+  if (/valid release JSON|did not respond|404/i.test(text)) return "o servidor de atualizações não respondeu.";
+  if (/signature/i.test(text)) return "a assinatura da atualização não confere, então ela não foi instalada.";
+  if (/timed out|timeout/i.test(text)) return "a conexão demorou demais.";
+  if (/dns|connect|network|offline/i.test(text)) return "sem conexão com a internet.";
+  return text;
+}
+
 let state: UpdateState = { status: "idle" };
 let pending: Update | null = null;
 let lastCheck = 0;
@@ -92,7 +102,7 @@ export async function checkForUpdate(manual = false) {
     if (update) send({ type: "found", version: update.version, notes: update.body ?? undefined });
     else send({ type: "none" });
   } catch (error) {
-    send({ type: "fail", message: errorText(error) });
+    send({ type: "fail", message: friendly(error) });
   }
 }
 
@@ -111,7 +121,7 @@ export async function downloadUpdate() {
     });
     send({ type: "downloaded" });
   } catch (error) {
-    send({ type: "fail", message: errorText(error) });
+    send({ type: "fail", message: friendly(error) });
   }
 }
 
@@ -125,7 +135,7 @@ export async function installUpdate() {
     await pending.install();
     await relaunch();
   } catch (error) {
-    send({ type: "fail", message: errorText(error) });
+    send({ type: "fail", message: friendly(error) });
   }
 }
 

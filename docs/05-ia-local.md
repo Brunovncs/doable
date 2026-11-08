@@ -24,9 +24,23 @@ Medido com Qwen3.6-35B-A3B UD-IQ4_XS, contexto de 16 mil, sem raciocínio, no se
 3. **Sugerir ações encerra o chat.** Sem isso, o modelo chamava `suggest_actions` em toda volta até o limite.
 4. **A IA local não é "programa pesado".** O `llama-server` aparecia como o maior consumidor de memória e o agente sugeria fechá-lo. O resultado de `pc_overview` agora separa o consumo da IA local num campo próprio.
 
+### MCP de verdade (08/11/2026)
+
+`src-tauri/src/mcp.rs` é um cliente MCP por stdio: sobe o servidor com `npx -y`, faz o handshake (`initialize`, `notifications/initialized`), lista as ferramentas com paginação e chama `tools/call`. Cada MCP tem cache npm e pasta de dados próprios do Doable; o agenticdisk recebe `AGENTICDISK_HOME` apontando para a pasta dele. Os processos fecham junto com o app (`taskkill /T`, porque o npx abre o node como filho).
+
+Teste com o agenticdisk 0.1.1, como se nunca tivesse sido usado neste PC (cache e pasta de dados novos), ação "Faxina segura no disco":
+
+1. A IA conferiu os MCPs, viu que faltava o agenticdisk e pediu para instalar (MCP da comunidade). Permitido.
+2. Instalado do npm em 2,7 s, 12 ferramentas. As instruções do servidor entraram no começo da conversa.
+3. `pc_plan(space)` (45 s) e, como o plano não cobria tudo, `pc_disk` (164 s). Resumo com dados reais: cerca de 230 GB liberáveis, a maior parte em builds de Rust (101 GB) e no Docker (59 GB). A IA parou e perguntou o que limpar.
+4. Pedido "só temporários e cache de navegadores": a IA gerou a prévia e mostrou o texto `confirm` palavra por palavra (cerca de 2 GB).
+5. "sim": o Doable mostrou o pedido de confirmação com o mesmo texto. **Não permitido** no teste, para não apagar nada sem você decidir. 12 voltas, 7 min 39 s no total.
+
+Os outros MCPs públicos do catálogo (Filesystem oficial, `mcp-fetch-server`, `open-meteo-mcp-server`) estão prontos no app, mas não foram executados: o classificador de segurança da sessão bloqueou rodar pacotes npm de terceiros pelo terminal, e eles ficam para você liberar ou testar pelo app.
+
 ### O que ainda falta
 
-- **MCP de verdade.** Instalar MCP continua simulado (só muda o estado). O próximo passo é um cliente MCP por stdio no Rust, com a mesma regra de permissão.
+- **MCPs remotos** (HTTP/streamable) e MCPs em Python (`uvx`, que não está instalado aqui).
 - **Ollama** está implementado mas não foi testado (não está instalado neste PC). O campo que desliga o raciocínio tem fallback: se o servidor recusar, o pedido vai sem ele.
 - **Download de modelos** pela API do LM Studio está ligado na tela, mas não foi testado de ponta a ponta para não baixar gigabytes sem você pedir.
 - **Foundry Local** saiu da lista: não tem servidor compatível testado e o SDK em Rust ficaria para depois.
