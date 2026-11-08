@@ -33,7 +33,10 @@ O workflow `Release` confere se tag, versões e CHANGELOG batem, compila o insta
 
 O app procura atualização ao abrir, a cada 30 minutos e ao voltar para a janela (desligável em Configurações → Atualizações). O aviso aparece na barra lateral: "Atualizar", "Atualizando 40%" e "Reiniciar". As atualizações são assinadas com a chave em `~/.tauri/doable.key`; sem ela não dá para atualizar quem já instalou, então guarde um backup.
 
-**Repositório privado:** o app só consegue baixar atualizações de um lugar público. O endpoint aponta para `Brunovncs/doable-releases`. Para ligar: crie esse repositório público com um README, crie um token com acesso a ele e configure no repositório do código o segredo `RELEASES_TOKEN` e a variável `RELEASES_REPO=doable-releases`.
+**Repositório privado:** o código fica em `Brunovncs/doable` (privado) e os instaladores em `Brunovncs/doable-releases` (público, só README e releases), que é de onde o app baixa as atualizações. É o padrão para app de código fechado distribuído pelo GitHub.
+
+- **Sem token (hoje):** depois que o workflow terminar, rode `pwsh scripts/publish-public.ps1 vX.Y.Z`. Ele cria o repositório público se faltar, copia instalador, assinatura e `latest.json` do release privado, aponta o `latest.json` para o público e confere se o endereço do updater responde. `-DryRun` só mostra o que faria.
+- **Automático:** crie um token *fine-grained* com acesso só a `doable-releases` e permissão **Contents: Read and write**, e rode `gh secret set RELEASES_TOKEN --repo Brunovncs/doable` e `gh variable set RELEASES_REPO --body doable-releases --repo Brunovncs/doable`. A partir daí, a tag já publica direto no repositório público.
 
 ## Onde está cada coisa
 
