@@ -48,7 +48,14 @@ jobs:
         run: |
           if [ -z "$GH_TOKEN" ]; then echo "::error::RELEASES_TOKEN está vazio."; exit 1; fi
           if [[ ! "$GH_TOKEN" =~ ^(github_pat_|ghp_)[A-Za-z0-9_]+$ ]]; then
-            echo "::error::RELEASES_TOKEN não tem o formato de um token do GitHub (github_pat_...). Sobrou espaço, quebra de linha ou outro texto?"
+            # Diz o que chegou sem mostrar o valor: tamanho e tipo do começo.
+            case "$GH_TOKEN" in
+              gho_*) kind="token OAuth (por exemplo, o do gh auth token), não um token pessoal" ;;
+              ghs_*|ghu_*) kind="token de app ou de Actions, não um token pessoal" ;;
+              github_pat_*|ghp_*) kind="token do GitHub com espaço, quebra de linha ou caractere a mais" ;;
+              *) kind="texto que não é um token do GitHub" ;;
+            esac
+            echo "::error::RELEASES_TOKEN tem ${#GH_TOKEN} caracteres e parece $kind. Crie um token fine-grained (github_pat_...)."
             exit 1
           fi
           if ! gh api "repos/$TARGET" --jq .full_name > /dev/null; then echo "::error::RELEASES_TOKEN não acessa $TARGET."; exit 1; fi
