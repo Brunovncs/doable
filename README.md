@@ -31,12 +31,14 @@ python docs/simulacoes/tooltest-local.py qwen3.6-35b-a3b    # loop de ferramenta
 
 O workflow `Release` confere se tag, versões e CHANGELOG batem, compila o instalador NSIS assinado e publica o release com o `latest.json`. Rodar o workflow à mão só compila e guarda o instalador como artefato, sem publicar.
 
+**Instalador** (`src-tauri/windows/`): o NSIS do Tauri com um modelo próprio (`installer.nsi`, partindo do da tauri-cli 2.12.4) e textos revisados (`PortugueseBR.nsh`, `English.nsh`). Instala para o computador em `C:\Program Files\Doable` (pede administrador, e cada atualização também), com os dados por usuário em `%LOCALAPPDATA%\app.doable.desktop`; uma instalação antiga por usuário, como a v0.1.0, é removida mantendo os dados e os atalhos que ela tinha. No fim pergunta por menu Iniciar, área de trabalho e abrir o app; reinstalar atualiza no lugar e respeita os atalhos escolhidos; o desinstalador pergunta se mantém os dados ou remove tudo (`%LOCALAPPDATA%\app.doable.desktop`). Linha de comando: `/S` silencioso, `/D=pasta`, `/NS` sem atalhos; o updater usa `/P /R /UPDATE`, que não mexe nos atalhos. A imagem lateral sai de `pwsh scripts/installer-sidebar.ps1`, uma por escala de tela, e o instalador usa a da tela. Para compilar só o instalador, sem assinar a atualização: `npx tauri build --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":false}}'`.
+
 O app procura atualização ao abrir, a cada 30 minutos e ao voltar para a janela (desligável em Configurações → Atualizações). O aviso aparece na barra lateral: "Atualizar", "Atualizando 40%" e "Reiniciar". As atualizações são assinadas com a chave em `~/.tauri/doable.key`; sem ela não dá para atualizar quem já instalou, então guarde um backup.
 
 **Repositório privado:** o código fica em `Brunovncs/doable` (privado) e os instaladores em `Brunovncs/doable-releases` (público, só README e releases), que é de onde o app baixa as atualizações. É o padrão para app de código fechado distribuído pelo GitHub.
 
-- **Sem token (hoje):** depois que o workflow terminar, rode `pwsh scripts/publish-public.ps1 vX.Y.Z`. Ele cria o repositório público se faltar, copia instalador, assinatura e `latest.json` do release privado, aponta o `latest.json` para o público e confere se o endereço do updater responde. `-DryRun` só mostra o que faria.
-- **Automático:** crie um token *fine-grained* com acesso só a `doable-releases` e permissão **Contents: Read and write**, e rode `gh secret set RELEASES_TOKEN --repo Brunovncs/doable` e `gh variable set RELEASES_REPO --body doable-releases --repo Brunovncs/doable`. A partir daí, a tag já publica direto no repositório público.
+- **Automático (configurado):** o segredo `RELEASES_TOKEN` (token *fine-grained* com acesso só a `doable-releases`, **Contents: Read and write**) e a variável `RELEASES_REPO=doable-releases` fazem a tag publicar direto no repositório público. O primeiro passo do workflow confere o token em segundos; quando ele vencer, crie outro e rode `gh secret set RELEASES_TOKEN --repo Brunovncs/doable` num terminal seu, colando o valor quando pedir.
+- **Sem token:** apague a variável (`gh variable delete RELEASES_REPO --repo Brunovncs/doable`) e o release volta para o repositório privado. Depois rode `pwsh scripts/publish-public.ps1 vX.Y.Z`, que copia instalador, assinatura e `latest.json` para o público, aponta o `latest.json` para lá e confere se o endereço do updater responde. `-DryRun` só mostra o que faria.
 
 ## Onde está cada coisa
 
@@ -52,6 +54,9 @@ O app procura atualização ao abrir, a cada 30 minutos e ao voltar para a janel
 | `src/components/arc/` | Componentes do [Arc UI](https://uiarc.dev) (instalados via shadcn, não editar) |
 | `src-tauri/src/local.rs` | Cliente do LM Studio e do Ollama (só loopback), streaming e cancelamento |
 | `src-tauri/src/tools.rs`, `hardware.rs` | Ferramentas nativas só de leitura e leitura do hardware (DXGI) |
+| `src-tauri/src/mcp.rs` | Cliente MCP por stdio; os MCPs ficam num job do Windows e morrem junto com o app |
+| `src-tauri/windows/` | Modelo e textos do instalador NSIS, imagem lateral |
+| `src-tauri/app-icon.svg` | Fonte do ícone. `npx tauri icon src-tauri/app-icon.svg` gera `src-tauri/icons/` (apague as pastas `android` e `ios` que ele cria); a cópia em `public/doable.svg` é a marca da barra lateral e o favicon |
 
 ## Docs
 
