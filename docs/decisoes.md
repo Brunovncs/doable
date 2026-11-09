@@ -46,7 +46,7 @@
 
 ### D-010 · Repositório privado, releases assinados, atualização automática · 08/11/2026
 - **O quê:** `github.com/Brunovncs/doable` (privado). CI em todo push (tipos, lint, build, `cargo fmt`, `clippy -D warnings`, testes). Tag `vX.Y.Z` gera o instalador NSIS assinado e o `latest.json` com o `tauri-action`. O app procura atualização ao abrir, a cada 30 min e ao voltar para a janela, e mostra "Atualizar / Atualizando 40% / Reiniciar" na barra lateral, no modelo do Ciranda.
-- **Código privado, releases públicos (decidido por você em 08/11):** o app baixa atualizações de `Brunovncs/doable-releases` (público, só README e instaladores). A v0.1.0 já foi cortada no repositório privado. A publicação no público é feita por `scripts/publish-public.ps1`, que você roda (a sessão do Claude não pode criar superfícies públicas). Com um token fine-grained em `RELEASES_TOKEN` e a variável `RELEASES_REPO`, a tag publica direto lá.
+- **Código privado, releases públicos (decidido por você em 08/11):** o app baixa atualizações de `Brunovncs/doable-releases` (público, só README e instaladores). A v0.1.0 foi cortada no repositório privado e copiada para o público com `scripts/publish-public.ps1`. Desde 08/11 o token fine-grained em `RELEASES_TOKEN` e a variável `RELEASES_REPO` fazem a tag publicar direto lá; o script fica como plano B, para quando não houver token.
 - **Chave de assinatura:** `~/.tauri/doable.key` (senha em `doable.key.password`), também nos segredos do repositório. Perder a chave impede atualizar quem já instalou.
 
 ### D-005 · Fase atual = só front com dados simulados · 08/11/2026

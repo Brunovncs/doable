@@ -53,13 +53,9 @@ if ($LASTEXITCODE -ne 0) {
     $readme = @"
 # Doable
 
-*Make anything doable.* Instaladores e atualizações do Doable para Windows.
+Windows installers for Doable. [Download the latest](https://github.com/$Target/releases/latest).
 
-Baixe o instalador mais recente em [Releases](https://github.com/$Target/releases/latest). Depois de instalado, o Doable se atualiza sozinho: as atualizações vêm daqui e são assinadas, e o app só instala o que a Doable publicou.
-
-O código-fonte é privado por enquanto. Este repositório só tem os instaladores.
-
-O instalador ainda não tem assinatura de código da Microsoft, então o Windows pode mostrar o aviso do SmartScreen na primeira vez. Clique em "Mais informações" e depois em "Executar assim mesmo".
+The app updates itself from here. If SmartScreen warns, click More info, then Run anyway.
 "@
     $sha = gh api "repos/$Target/contents/README.md" --jq .sha
     $body = @{ message = "README"; content = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($readme)); sha = $sha } | ConvertTo-Json

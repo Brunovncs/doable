@@ -3,6 +3,7 @@
   "productName": "Doable",
   "version": "0.1.0",
   "identifier": "app.doable.desktop",
+  "mainBinaryName": "Doable",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
@@ -46,11 +47,19 @@
     "shortDescription": "Make anything doable",
     "windows": {
       "nsis": {
-        "installMode": "currentUser",
+        "installMode": "perMachine",
+        "template": "windows/installer.nsi",
         "languages": [
           "PortugueseBR",
           "English"
-        ]
+        ],
+        "customLanguageFiles": {
+          "PortugueseBR": "windows/PortugueseBR.nsh",
+          "English": "windows/English.nsh"
+        },
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "sidebarImage": "windows/sidebar.bmp"
       }
     }
   },
