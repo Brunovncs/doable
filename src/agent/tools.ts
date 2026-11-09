@@ -1,6 +1,7 @@
 import { actionById, mcpById } from "@/data/catalog";
 import type { Action, Mcp } from "@/data/types";
-import type { McpStart, McpTool, ToolDef } from "./bridge";
+import type { McpTool, ToolDef } from "./bridge";
+import { mcpInfo } from "./mcps";
 
 /**
  * O que cada ferramenta faz no Doable de hoje:
@@ -93,9 +94,6 @@ export interface Toolset {
   routes: Map<string, Route>;
 }
 
-/** MCPs reais rodando nesta sessão do app, com as ferramentas que cada um anunciou. */
-export const liveMcps = new Map<string, McpStart>();
-
 export function toolLabel(name: string, route?: Route): string {
   if (name === "mcp_list_installed") return "Conferindo os MCPs instalados";
   if (name === "mcp_install") return "Instalando MCP";
@@ -121,6 +119,12 @@ function realTool(tool: McpTool): ToolDef {
   return { type: "function", function: { name: tool.name, description, parameters: { type: "object", properties: {}, ...schema } } };
 }
 
+/** As ferramentas de um MCP de verdade que chegam ao modelo: todas as anunciadas, ou só as da lista `offer`. */
+export function offeredTools(mcp: Mcp, tools: McpTool[]): McpTool[] {
+  const offer = mcp.runtime?.offer;
+  return offer ? tools.filter(tool => offer.includes(tool.name)) : tools;
+}
+
 /** Ferramentas oferecidas ao modelo numa ação: as do Doable para MCPs e as dos MCPs da ação que já estão instalados. */
 export function toolsForAction(action: Action, installedMcps: string[]): Toolset {
   const servers = action.mcps.map(id => mcpById.get(id)).filter((m): m is Mcp => Boolean(m));
@@ -140,11 +144,12 @@ export function toolsForAction(action: Action, installedMcps: string[]): Toolset
   for (const mcp of servers) {
     if (!installedMcps.includes(mcp.id)) continue;
     if (mcp.runtime) {
-      for (const tool of liveMcps.get(mcp.id)?.tools ?? []) {
+      // Só entram as ferramentas de um MCP que está rodando; parado, o modelo vê `mcp_install` e o inicia de novo.
+      for (const tool of offeredTools(mcp, mcpInfo(mcp.id)?.tools ?? [])) {
         if (routes.has(tool.name)) continue;
         defs.push(realTool(tool));
         const readOnly = tool.annotations?.readOnlyHint ?? mcp.readOnly?.includes(tool.name) ?? false;
-        routes.set(tool.name, { kind: "mcp", mcpId: mcp.id, readOnly, label: tool.annotations?.title ?? tool.title ?? tool.name });
+        routes.set(tool.name, { kind: "mcp", mcpId: mcp.id, readOnly, label: mcp.labels?.[tool.name] ?? tool.annotations?.title ?? tool.title ?? tool.name });
       }
       continue;
     }

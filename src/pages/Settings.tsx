@@ -3,8 +3,8 @@ import { TitleWithInfo } from "@/components/InfoTip";
 import { UsageCard } from "@/components/UsageCard";
 import { LocalSetup } from "@/components/local/LocalSetup";
 import { UpdateSettings } from "@/update/UpdateSettings";
-import { desktop, mcpStop } from "@/agent/bridge";
-import { liveMcps } from "@/agent/tools";
+import { desktop } from "@/agent/bridge";
+import { stopAllMcps, stopMcp } from "@/agent/mcps";
 import { ConfirmMorph } from "@/components/arc/confirm-morph/confirm-morph";
 import { Input } from "@/components/arc/input/input";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
@@ -72,10 +72,7 @@ export function Settings() {
                     onConfirm={() => {
                       dispatch({ type: "removeMcp", id });
                       // Um MCP de verdade também para de rodar; o pacote fica no cache do Doable para reinstalar rápido.
-                      if (desktop && mcp.runtime) {
-                        liveMcps.delete(id);
-                        mcpStop(id).catch(() => undefined);
-                      }
+                      if (desktop && mcp.runtime) void stopMcp(id);
                     }}
                   />
                 </div>
@@ -151,7 +148,11 @@ export function Settings() {
             confirmLabel="Restaurar"
             cancelLabel="Cancelar"
             doneLabel="Restaurado"
-            onConfirm={() => dispatch({ type: "reset" })}
+            onConfirm={() => {
+              dispatch({ type: "reset" });
+              // Os MCPs de verdade saem da lista de instalados, então também param de rodar.
+              if (desktop) void stopAllMcps();
+            }}
           />
         </div>
       </section>

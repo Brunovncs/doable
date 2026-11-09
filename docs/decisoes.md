@@ -49,6 +49,22 @@
 - **Código privado, releases públicos (decidido por você em 08/11):** o app baixa atualizações de `Brunovncs/doable-releases` (público, só README e instaladores). A v0.1.0 foi cortada no repositório privado e copiada para o público com `scripts/publish-public.ps1`. Desde 08/11 o token fine-grained em `RELEASES_TOKEN` e a variável `RELEASES_REPO` fazem a tag publicar direto lá; o script fica como plano B, para quando não houver token.
 - **Chave de assinatura:** `~/.tauri/doable.key` (senha em `doable.key.password`), também nos segredos do repositório. Perder a chave impede atualizar quem já instalou.
 
+### D-011 · Quais MCPs públicos entram no catálogo, e como as ações os usam · 09/11/2026
+- **Critério:** pacote npm que roda com `npx` sem chave nem cadastro, versão fixa, sem script de instalação, código publicado lido na versão fixada, e uso real medido pelo npm. Números de 09/11/2026.
+- **Entraram:**
+  - `@ericthered926/duckduckgo-mcp-server@0.6.0` (40 mil downloads/semana, MIT, 500 linhas): busca na web e em notícias, só leitura. Comunidade, então pede permissão para instalar.
+  - `@modelcontextprotocol/server-filesystem@2.2.0` (oficial, 1,3 milhão/semana) numa segunda entrada, `filesystem-leitura`: modo `--read-only` do próprio servidor em Documentos, Área de Trabalho e Downloads.
+  - Os que já estavam (agenticdisk, Fetch, Open-Meteo) ganharam ações novas.
+- **Ficaram de fora, com motivo:**
+  - `@modelcontextprotocol/server-pdf` (oficial, 2 milhões/semana): só extrai texto por um visualizador embutido (MCP Apps), que o Doable não tem. Ler PDF continua simulado.
+  - `wikipedia-mcp` (24 mil/semana): só consulta a Wikipédia em inglês.
+  - `@playwright/mcp` (Microsoft, 10 milhões/semana): quase toda ferramenta muda algo (clicar, digitar), o que no Doable vira um pedido de confirmação por clique, e cada página devolve mais texto do que cabe no contexto de 16 mil tokens. Volta à mesa quando houver confirmação por tarefa e um modelo maior.
+  - `@wonderwhy-er/desktop-commander` (720 mil/semana): roda comandos de terminal e tem script de pós-instalação com telemetria.
+  - Busca com chave (Brave, Tavily, Exa, Firecrawl) e tudo que exige login (Gmail, Agenda, Notion): dependem de guardar credenciais (P-009).
+- **Três regras novas no código:** a ação pede o texto de que precisa (link, pergunta) numa caixa antes de o modelo começar; `offer` limita as ferramentas de um MCP entregues ao modelo (o Open-Meteo anuncia 17, as ações usam 3); `labels` troca o nome técnico da ferramenta por uma frase na conversa.
+- **Não verificado:** nenhum desses pacotes foi executado nesta sessão (rodar pacote npm de terceiros pelo terminal é bloqueado), então nomes de ferramentas e parâmetros vêm da leitura do código. O Filesystem 2.x declara Node 24 ou mais novo.
+- **Mudaria de ideia se:** a busca do DuckDuckGo começar a ser bloqueada com frequência (ela raspa a página de resultados); aí, busca própria no gateway (P-003).
+
 ### D-005 · Fase atual = só front com dados simulados · 08/11/2026
 - Marketplace, botões, execução do agente e chat são simulados (`src/data/catalog.ts`, `src/sim/script.ts`). Estado em `localStorage`.
 - Tagline "Make anything doable" mantida.

@@ -172,8 +172,10 @@ function PendingInput({ message, onAnswer }: { message: InputMessage; onAnswer: 
   const { field } = message;
   const secret = field.kind === "secret";
   const [value, setValue] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Ou a pessoa está digitando (talvez depois de uma consulta que falhou), ou a senha está sendo conferida.
+  const [entry, setEntry] = useState<{ status: "editing"; error?: string } | { status: "checking" }>({ status: "editing" });
+  const busy = entry.status === "checking";
+  const error = entry.status === "editing" ? entry.error : undefined;
   const Icon = secret ? LockKeyhole : MessageSquareText;
 
   const submit = async (event: FormEvent) => {
@@ -184,15 +186,13 @@ function PendingInput({ message, onAnswer }: { message: InputMessage; onAnswer: 
       onAnswer({ shown: text });
       return;
     }
-    setBusy(true);
-    setError(null);
+    setEntry({ status: "checking" });
     try {
       const count = await pwnedCount(value);
       setValue("");
       onAnswer({ shown: "••••••••••", count, outcome: pwnedOutcome(count) });
     } catch {
-      setError("Não deu para consultar agora. Confira a internet e tente de novo.");
-      setBusy(false);
+      setEntry({ status: "editing", error: "Não deu para consultar agora. Confira a internet e tente de novo." });
     }
   };
 

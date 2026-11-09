@@ -28,9 +28,17 @@ export interface Mcp {
    * MCP público que o Doable roda de verdade no app desktop, com `npx -y <package>`.
    * Argumentos e variáveis aceitam {data}, {home}, {downloads}, {documents} e {desktop}.
    */
-  runtime?: { package: string; args?: string[]; env?: Record<string, string> };
+  runtime?: {
+    package: string;
+    args?: string[];
+    env?: Record<string, string>;
+    /** As únicas ferramentas entregues ao modelo. Sem isto, todas as que o MCP anunciar. */
+    offer?: string[];
+  };
   /** Ferramentas que só leem, para MCPs que não informam `readOnlyHint`. As outras pedem confirmação. */
   readOnly?: string[];
+  /** O que aparece na conversa enquanto cada ferramenta roda, no lugar do nome técnico dela. */
+  labels?: Record<string, string>;
 }
 
 export type Tone = "success" | "warning" | "danger" | "neutral";
@@ -54,7 +62,8 @@ export type Visual =
 /**
  * Algo que a ação precisa pedir à pessoa no meio da execução. `secret` é uma senha: fica só na memória da tela,
  * nunca vai para o estado nem para o modelo, e é conferida no Have I Been Pwned por k-anonimato (só os 5 primeiros
- * caracteres do SHA-1 saem do computador). `message` é um texto para colar, como uma mensagem suspeita.
+ * caracteres do SHA-1 saem do computador). `message` é um texto para escrever ou colar: uma mensagem suspeita, um
+ * link, uma pergunta.
  */
 export interface InputField {
   kind: "secret" | "message";
@@ -68,7 +77,10 @@ export interface InputField {
 
 /** Roteiro da execução simulada de uma ação. */
 export interface ActionSim {
-  /** Pedido feito antes das ferramentas. Uma senha (`secret`) troca o resto do roteiro pelo resultado da consulta. */
+  /**
+   * Pedido feito antes das ferramentas. Uma senha (`secret`) troca o resto do roteiro pelo resultado da consulta.
+   * Um texto (`message`) também é pedido pela IA local antes de o modelo começar, e entra no prompt como dado.
+   */
   input?: InputField;
   tools: { name: string; label: string }[];
   /** Blocos mostrados depois das ferramentas, antes da explicação. */

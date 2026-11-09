@@ -36,12 +36,21 @@ struct Server {
     alive: AtomicBool,
     pid: Option<u32>,
     child: tokio::sync::Mutex<Child>,
-    info: Mutex<Option<StartInfo>>,
+}
+
+/// Um MCP que terminou o handshake. Só entra no mapa pronto para uso; se o processo morrer depois, `server.alive`
+/// vira falso e o próximo `mcp_start` o substitui.
+struct Running {
+    server: Arc<Server>,
+    info: StartInfo,
 }
 
 #[derive(Default)]
 pub struct McpHub {
-    servers: tokio::sync::Mutex<HashMap<String, Arc<Server>>>,
+    servers: tokio::sync::Mutex<HashMap<String, Running>>,
+    /// Uma partida de cada vez por MCP. Fica fora de `servers` para que baixar e iniciar um MCP (que pode levar
+    /// minutos na primeira vez) não trave as chamadas aos outros.
+    starting: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -102,14 +111,40 @@ fn valid_env_key(k: &str) -> bool {
         && k.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
 }
 
+/// As pastas que os marcadores dos argumentos viram.
+pub struct Folders {
+    pub data: PathBuf,
+    pub home: PathBuf,
+    pub downloads: PathBuf,
+    pub documents: PathBuf,
+    pub desktop: PathBuf,
+}
+
+impl Folders {
+    /// As pastas do usuário vêm do Windows, não de `home\Documents`: com o backup do OneDrive ligado, Documentos e
+    /// Área de Trabalho ficam dentro da pasta do OneDrive.
+    fn of(app: &AppHandle, data: PathBuf) -> Self {
+        let paths = app.path();
+        let home = paths.home_dir().ok().or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from)).unwrap_or_default();
+        Self {
+            downloads: paths.download_dir().unwrap_or_else(|_| home.join("Downloads")),
+            documents: paths.document_dir().unwrap_or_else(|_| home.join("Documents")),
+            desktop: paths.desktop_dir().unwrap_or_else(|_| home.join("Desktop")),
+            data,
+            home,
+        }
+    }
+}
+
 /// Troca `{data}`, `{home}`, `{downloads}`, `{documents}` e `{desktop}` por caminhos reais.
-pub fn expand(value: &str, data: &Path, home: &Path) -> String {
+pub fn expand(value: &str, folders: &Folders) -> String {
+    let path = |p: &Path| p.display().to_string();
     value
-        .replace("{data}", &data.display().to_string())
-        .replace("{downloads}", &home.join("Downloads").display().to_string())
-        .replace("{documents}", &home.join("Documents").display().to_string())
-        .replace("{desktop}", &home.join("Desktop").display().to_string())
-        .replace("{home}", &home.display().to_string())
+        .replace("{data}", &path(&folders.data))
+        .replace("{downloads}", &path(&folders.downloads))
+        .replace("{documents}", &path(&folders.documents))
+        .replace("{desktop}", &path(&folders.desktop))
+        .replace("{home}", &path(&folders.home))
 }
 
 impl Server {
@@ -234,8 +269,8 @@ impl McpHub {
     /// Fecha todos os MCPs. Usado quando o app sai.
     pub fn stop_all_blocking(&self) {
         if let Ok(servers) = self.servers.try_lock() {
-            for server in servers.values() {
-                kill_tree(server.pid);
+            for running in servers.values() {
+                kill_tree(running.server.pid);
             }
         }
     }
@@ -263,15 +298,15 @@ async fn spawn(app: &AppHandle, spec: &McpSpec) -> Result<Arc<Server>, String> {
         return Err(format!("Variável de ambiente não permitida: {k}"));
     }
     let (cache, data, _) = dirs(app, &spec.id)?;
-    let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default();
+    let folders = Folders::of(app, data);
 
     let program = if cfg!(windows) { "npx.cmd" } else { "npx" };
     let mut cmd = Command::new(program);
     cmd.arg("-y").arg(&spec.package);
     for a in &spec.args {
-        cmd.arg(expand(a, &data, &home));
+        cmd.arg(expand(a, &folders));
     }
-    cmd.current_dir(&data)
+    cmd.current_dir(&folders.data)
         .env("npm_config_cache", &cache)
         .env("npm_config_update_notifier", "false")
         .env("npm_config_fund", "false")
@@ -282,7 +317,7 @@ async fn spawn(app: &AppHandle, spec: &McpSpec) -> Result<Arc<Server>, String> {
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     for (k, v) in &spec.env {
-        cmd.env(k, expand(v, &data, &home));
+        cmd.env(k, expand(v, &folders));
     }
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
@@ -304,7 +339,6 @@ async fn spawn(app: &AppHandle, spec: &McpSpec) -> Result<Arc<Server>, String> {
         alive: AtomicBool::new(true),
         pid: child.id(),
         child: tokio::sync::Mutex::new(child),
-        info: Mutex::new(None),
     });
 
     let reader = server.clone();
@@ -383,12 +417,12 @@ async fn handshake(server: &Server) -> Result<(Value, Vec<Value>), String> {
 
 #[tauri::command]
 pub async fn mcp_start(app: AppHandle, hub: State<'_, McpHub>, spec: McpSpec) -> Result<StartInfo, String> {
-    let mut servers = hub.servers.lock().await;
-    if let Some(server) = servers.get(&spec.id)
-        && server.alive.load(Ordering::SeqCst)
-        && let Some(info) = server.info.lock().ok().and_then(|i| i.clone())
+    let gate = hub.starting.lock().map_err(|_| "estado travado")?.entry(spec.id.clone()).or_default().clone();
+    let _starting = gate.lock().await;
+    if let Some(running) = hub.servers.lock().await.get(&spec.id)
+        && running.server.alive.load(Ordering::SeqCst)
     {
-        return Ok(info);
+        return Ok(running.info.clone());
     }
     let started = Instant::now();
     let (_, _, marker) = dirs(&app, &spec.id)?;
@@ -398,6 +432,7 @@ pub async fn mcp_start(app: AppHandle, hub: State<'_, McpHub>, spec: McpSpec) ->
         Ok(ok) => ok,
         Err(e) => {
             kill_tree(server.pid);
+            let _ = server.child.lock().await.kill().await;
             return Err(e);
         }
     };
@@ -410,23 +445,20 @@ pub async fn mcp_start(app: AppHandle, hub: State<'_, McpHub>, spec: McpSpec) ->
         ms: started.elapsed().as_millis() as u64,
         first_run,
     };
-    if let Ok(mut slot) = server.info.lock() {
-        *slot = Some(info.clone());
-    }
-    servers.insert(spec.id.clone(), server);
+    hub.servers.lock().await.insert(spec.id.clone(), Running { server, info: info.clone() });
     Ok(info)
 }
 
 #[tauri::command]
 pub async fn mcp_call(hub: State<'_, McpHub>, id: String, name: String, arguments: Value) -> Result<Value, String> {
-    let server = hub.servers.lock().await.get(&id).cloned().ok_or("Este MCP não está rodando.")?;
+    let server = hub.servers.lock().await.get(&id).map(|running| running.server.clone()).ok_or("Este MCP não está rodando.")?;
     let arguments = if arguments.is_object() { arguments } else { json!({}) };
     server.request("tools/call", json!({ "name": name, "arguments": arguments }), Duration::from_secs(300)).await
 }
 
 #[tauri::command]
 pub async fn mcp_stop(hub: State<'_, McpHub>, id: String) -> Result<(), String> {
-    let Some(server) = hub.servers.lock().await.remove(&id) else { return Ok(()) };
+    let Some(Running { server, .. }) = hub.servers.lock().await.remove(&id) else { return Ok(()) };
     kill_tree(server.pid);
     let _ = server.child.lock().await.kill().await;
     Ok(())
@@ -434,7 +466,7 @@ pub async fn mcp_stop(hub: State<'_, McpHub>, id: String) -> Result<(), String> 
 
 #[tauri::command]
 pub async fn mcp_running(hub: State<'_, McpHub>) -> Result<Vec<String>, String> {
-    Ok(hub.servers.lock().await.iter().filter(|(_, s)| s.alive.load(Ordering::SeqCst)).map(|(id, _)| id.clone()).collect())
+    Ok(hub.servers.lock().await.iter().filter(|(_, r)| r.server.alive.load(Ordering::SeqCst)).map(|(id, _)| id.clone()).collect())
 }
 
 #[cfg(test)]
@@ -443,7 +475,13 @@ mod tests {
 
     #[test]
     fn package_names() {
-        for ok in ["agenticdisk", "@modelcontextprotocol/server-filesystem", "mcp-fetch-server@1.1.2", "open-meteo-mcp-server"] {
+        for ok in [
+            "agenticdisk",
+            "@modelcontextprotocol/server-filesystem",
+            "mcp-fetch-server@1.1.2",
+            "open-meteo-mcp-server",
+            "@ericthered926/duckduckgo-mcp-server@0.6.0",
+        ] {
             assert!(valid_package(ok), "{ok}");
         }
         for bad in ["", "Agentic", "foo bar", "foo&calc", "@scope", "@/x", "../x", "x@", "x@1;rm"] {
@@ -453,10 +491,25 @@ mod tests {
 
     #[test]
     fn args_and_placeholders() {
-        assert!(valid_arg("mcp") && valid_arg("{downloads}") && valid_arg("--port=3000"));
+        assert!(valid_arg("mcp") && valid_arg("{downloads}") && valid_arg("--port=3000") && valid_arg("--read-only"));
         assert!(!valid_arg("a b") && !valid_arg("x&y") && !valid_arg("\"q\"") && !valid_arg("%PATH%"));
-        let out = expand("{downloads}", Path::new("C:/d"), Path::new("C:/Users/me"));
-        assert!(out.ends_with("Downloads") && out.starts_with("C:/Users/me"));
-        assert!(!valid_env_key("path") && valid_env_key("AGENTICDISK_HOME"));
+        assert!(!valid_env_key("path") && valid_env_key("AGENTICDISK_HOME") && valid_env_key("DDG_MAX_RESULTS"));
+    }
+
+    #[test]
+    fn placeholders_follow_the_real_folders() {
+        let home = PathBuf::from("C:/Users/me");
+        let folders = Folders {
+            data: PathBuf::from("C:/d"),
+            downloads: home.join("Downloads"),
+            documents: home.join("OneDrive").join("Documentos"),
+            desktop: home.join("OneDrive").join("Desktop"),
+            home,
+        };
+        assert!(expand("{downloads}", &folders).ends_with("Downloads"));
+        assert!(expand("{documents}", &folders).ends_with("Documentos") && expand("{documents}", &folders).contains("OneDrive"));
+        assert!(expand("{desktop}", &folders).contains("OneDrive"));
+        assert_eq!(expand("--dir={data}", &folders), "--dir=C:/d");
+        assert_eq!(expand("{home}", &folders), "C:/Users/me");
     }
 }

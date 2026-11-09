@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useRef, useState, type Dispatch, type ReactNode } from "react";
 import { StoreContext } from "./context";
 import { load, reducer, STORAGE_KEY, type StoreAction } from "./reducer";
-import { bindStore } from "./storeRef";
+import { bindStore, notifyStore } from "./storeRef";
 import type { AppState, Run } from "./types";
 
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -12,6 +12,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [dispatch] = useState<Dispatch<StoreAction>>(() => (action: StoreAction) => {
     latest.current = reducer(latest.current, action);
     rawDispatch(action);
+    notifyStore(latest.current);
   });
 
   useEffect(() => {
@@ -73,7 +74,7 @@ function useRunEngine(runs: Run[], dispatch: Dispatch<StoreAction>) {
   useEffect(() => {
     for (const run of runs) {
       const head = run.queue[0];
-      if (run.status !== "running" || !head || timers.current.has(run.id)) continue;
+      if (run.engine !== "sim" || run.status !== "running" || !head || timers.current.has(run.id)) continue;
       const timer = window.setTimeout(() => {
         timers.current.delete(run.id);
         dispatch({ type: "advance", runId: run.id });

@@ -1,8 +1,8 @@
 import { byokProviders, estimateUsd, externalById, planById } from "@/data/connections";
 import { localById } from "@/data/local";
-import { desktop } from "@/agent/bridge";
 import type { Action } from "@/data/types";
 import { formatUsd } from "@/lib/format";
+import { isReady } from "./connection";
 import type { Consumption } from "./reducer";
 import type { Connection, RunMessage } from "./types";
 
@@ -57,7 +57,7 @@ export function usageSummary(c: Connection): string {
     case "byok":
       return c.byok ? `${formatUsd(c.byok.spent)}/mês` : "Sem chave";
     case "local":
-      return c.local.model && (desktop || c.local.detected) ? `Grátis · ${localById.get(c.local.runtime)?.name}` : "Não configurada";
+      return isReady(c, "local") ? `Grátis · ${localById.get(c.local.runtime)?.name}` : "Não configurada";
     case "external":
       return c.external.detected ? "Uso na sua assinatura" : "Não encontrado";
     default: {
@@ -72,9 +72,9 @@ export const formatPercent = (n: number) => `${n.toLocaleString("pt-BR", { maxim
 /** Confere se a execução cabe no modo escolhido e diz quanto ela consome. */
 export function gate(c: Connection, action: Action | null): Gate {
   const usd = estimateUsd(action);
+  if (c.mode && !isReady(c, c.mode)) return notConnected();
   switch (c.mode) {
     case "chatgpt": {
-      if (!c.chatgpt.connected) return notConnected();
       const percent = action ? 1.5 : 0.5;
       if (c.chatgpt.usedPercent + percent > c.chatgpt.capPercent) {
         return blocked(
@@ -87,7 +87,6 @@ export function gate(c: Connection, action: Action | null): Gate {
       return { ok: true, consumption: { kind: "chatgpt", percent }, costNote: `${formatPercent(percent)} do limite semanal do seu ChatGPT` };
     }
     case "openrouter": {
-      if (!c.openrouter.connected) return notConnected();
       if (c.openrouter.spent + usd > c.openrouter.monthlyCap) {
         return blocked("Teto mensal atingido", `Você definiu um teto de ${formatUsd(c.openrouter.monthlyCap)} por mês no OpenRouter.`, "settings", "Ajustar teto");
       }
@@ -100,11 +99,8 @@ export function gate(c: Connection, action: Action | null): Gate {
       if (!c.byok) return notConnected();
       return { ok: true, consumption: { kind: "byok", usd }, costNote: `~${formatUsd(usd)} na sua chave ${providerLabel(c.byok.provider)}` };
     case "local":
-      // No desktop o runner procura o programa a cada execução e explica se não achar; o "encontrado" salvo pode estar velho.
-      if (!c.local.model || (!desktop && !c.local.detected)) return notConnected();
       return { ok: true, consumption: { kind: "none" }, costNote: "Sem custo · roda no seu computador" };
     case "external": {
-      if (!c.external.detected) return notConnected();
       const agent = externalById.get(c.external.agent)?.name ?? "agente";
       return { ok: true, consumption: { kind: "none" }, costNote: `Conta na sua assinatura do ${agent}` };
     }

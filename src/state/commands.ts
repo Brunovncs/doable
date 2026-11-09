@@ -10,7 +10,7 @@ import { describeVia, gate } from "./metering";
 import { canResume } from "./runMachine";
 import type { Run } from "./types";
 
-type Body = Pick<Run, "messages" | "queue"> & Partial<Pick<Run, "engine" | "history">>;
+type Body = Pick<Run, "messages" | "queue" | "engine"> & Partial<Pick<Run, "history">>;
 
 /** Operações de alto nível usadas pelas telas. */
 export function useCommands() {
@@ -28,7 +28,7 @@ export function useCommands() {
       if (!check.ok) {
         dispatch({
           type: "startRun",
-          run: { ...base, id, startedAt: Date.now(), status: "blocked", via, costNote: "Não executada", queue: [], messages: [{ id: uid("limit"), kind: "limit", ...check.limit }] },
+          run: { ...base, id, startedAt: Date.now(), status: "blocked", engine: "sim", via, costNote: "Não executada", queue: [], messages: [{ id: uid("limit"), kind: "limit", ...check.limit }] },
         });
       } else {
         const body = build();
@@ -48,7 +48,7 @@ export function useCommands() {
       start({ actionId, title: action.name }, () =>
         live
           ? { engine: "local", queue: [], messages: [{ id: uid("prompt"), kind: "prompt", text: buildPrompt(action) }], history: actionHistory(action) }
-          : actionScript(action, installedMcps, connection.mode ?? "doable"),
+          : { engine: "sim", ...actionScript(action, installedMcps, connection.mode ?? "doable") },
       );
     },
     [start, live, installedMcps, connection.mode],
@@ -58,7 +58,7 @@ export function useCommands() {
     (text: string) => {
       const title = text.length > 60 ? `${text.slice(0, 57)}...` : text;
       const user = { id: uid("user"), kind: "user" as const, text };
-      start({ actionId: null, title }, () => (live ? { engine: "local", queue: [], messages: [user], history: chatHistory(text) } : { messages: [user], queue: chatReply(text) }));
+      start({ actionId: null, title }, () => (live ? { engine: "local", queue: [], messages: [user], history: chatHistory(text) } : { engine: "sim", messages: [user], queue: chatReply(text) }));
     },
     [start, live],
   );
@@ -67,19 +67,23 @@ export function useCommands() {
     (runId: string, text: string) => {
       const run = state.runs.find(r => r.id === runId);
       if (!run || !canResume(run.status)) return;
+      const history = run.engine === "local" ? run.history : undefined;
+      // Uma conversa com a IA local só continua onde o modelo roda: no app desktop.
+      if (run.engine === "local" && !(history && desktop)) return;
       const message = { id: uid("user"), kind: "user" as const, text };
-      // Continuar a conversa também passa pelo gate: uma mensagem nova consome como um pedido no chat.
-      const check = gate(connection, null);
+      // Continuar a conversa também passa pelo gate: uma mensagem nova consome como um pedido no chat. Quem
+      // responde é o motor em que a execução começou, então é ele que é conferido e cobrado, não o modo de agora.
+      const check = gate(history ? { ...connection, mode: "local" } : connection, null);
       if (!check.ok) {
         dispatch({ type: "runAppend", runId, message });
         dispatch({ type: "runAppend", runId, message: { id: uid("limit"), kind: "limit", ...check.limit } });
         return;
       }
       dispatch({ type: "consume", consumption: check.consumption });
-      if (run.engine === "local" && run.history && desktop) {
+      if (history) {
         dispatch({ type: "runAppend", runId, message });
         dispatch({ type: "runEvent", runId, event: "resume" });
-        dispatch({ type: "runPatch", runId, patch: { history: [...run.history, { role: "user", content: text }] } });
+        dispatch({ type: "runPatch", runId, patch: { history: [...history, { role: "user", content: text }] } });
         void driveLocalRun(runId);
         return;
       }

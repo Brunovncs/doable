@@ -28,17 +28,28 @@ export type RunMessage =
   | { id: string; kind: "error"; title: string; detail: string }
   | { id: string; kind: "limit"; title: string; detail: string; cta: LimitCta; ctaLabel: string };
 
+export type ApprovalMessage = Extract<RunMessage, { kind: "approval" }>;
+export type InputMessage = Extract<RunMessage, { kind: "input" }>;
+
 /** Um passo do roteiro simulado, consumido pelo motor com o atraso indicado. */
 export type SimEvent =
   | { type: "message"; delay: number; message: RunMessage }
   | { type: "stepDone"; delay: number; stepId: string }
   | { type: "mcpInstalled"; delay: number; mcpId: string }
-  | { type: "approval"; delay: number; message: Extract<RunMessage, { kind: "approval" }>; onApprove: SimEvent[]; onDeny: SimEvent[] }
+  | { type: "approval"; delay: number; message: ApprovalMessage; onApprove: SimEvent[]; onDeny: SimEvent[] }
   /** Espera a pessoa preencher um pedido; `onSubmit` segue depois, `onCancel` se ela desistir. */
-  | { type: "input"; delay: number; message: Extract<RunMessage, { kind: "input" }>; onSubmit: SimEvent[]; onCancel: SimEvent[] }
+  | { type: "input"; delay: number; message: InputMessage; onSubmit: SimEvent[]; onCancel: SimEvent[] }
   | { type: "finish"; delay: number };
 
 export type RunStatus = "running" | "waiting" | "done" | "cancelled" | "interrupted" | "blocked" | "failed";
+
+/**
+ * O que a execução espera da pessoa: uma confirmação ou um pedido preenchido. Existe se, e só se, `status` é
+ * "waiting", e aponta a mensagem que está aberta. Os ramos são do roteiro simulado; ao vivo, quem segue é o runner.
+ */
+export type RunWait =
+  | { kind: "approval"; messageId: string; branches?: { onApprove: SimEvent[]; onDeny: SimEvent[] } }
+  | { kind: "input"; messageId: string; branches?: { onSubmit: SimEvent[]; onCancel: SimEvent[] } };
 
 /** Mensagem no formato da API de chat (compatível com OpenAI), guardada para continuar a conversa. */
 export type ChatMessage =
@@ -68,17 +79,17 @@ export interface Run {
   startedAt: number;
   status: RunStatus;
   messages: RunMessage[];
+  /** Só o motor `sim` usa a fila; no `local` ela fica vazia. */
   queue: SimEvent[];
   /** `sim` avança por roteiro; `local` é um modelo de verdade rodando neste computador. */
-  engine?: "sim" | "local";
+  engine: "sim" | "local";
   history?: ChatMessage[];
   stats?: RunStats;
   /** Quem executou, como texto para a tela ("Agente do Doable", "Claude Code"...). */
   via: string;
   /** Quanto a execução custou ou consumiu, como texto. */
   costNote: string;
-  /** Ramos guardados enquanto a execução espera uma aprovação. */
-  pending?: { onApprove: SimEvent[]; onDeny: SimEvent[] };
+  wait?: RunWait;
 }
 
 export interface CustomCategory {
@@ -90,6 +101,7 @@ export interface CustomCategory {
 export interface LocalConfig {
   runtime: LocalRuntimeId;
   baseUrl: string;
+  /** Só a simulação do navegador usa: no app desktop, quem diz se o programa está aberto é a busca de verdade. */
   detected: boolean;
   model: string | null;
   /** Nome amigável do modelo escolhido, para a tela. */
@@ -102,6 +114,10 @@ export interface LocalConfig {
   toolCheck: { model: string; ok: boolean; ms: number; at: number } | null;
 }
 
+/**
+ * `mode` é o jeito ativo de rodar as ações; o resto são os dados de cada jeito. Se o modo ativo está pronto para
+ * rodar é sempre calculado por `isReady` (connection.ts), nunca guardado.
+ */
 export interface Connection {
   mode: ExecMode | null;
   plan: PlanId;

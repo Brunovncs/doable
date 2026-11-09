@@ -5,7 +5,7 @@ import { Switch } from "@/components/arc/switch/switch";
 import { TitleWithInfo } from "@/components/InfoTip";
 import { useStore } from "@/state/context";
 import page from "@/pages/page.module.css";
-import { checkForUpdate, downloadUpdate, installUpdate, useAppVersion, useUpdateState, type UpdateState } from "./updater";
+import { canCheck, checkForUpdate, downloadUpdate, installUpdate, useAppVersion, useUpdateState, type UpdateState } from "./updater";
 import styles from "./UpdateSettings.module.css";
 
 function statusLine(state: UpdateState, version: string | null): string {
@@ -61,7 +61,8 @@ export function UpdateSettings() {
       <div className={styles.actions}>
         {state.status === "available" && <Button onClick={() => void downloadUpdate()}>Atualizar para a {state.version}</Button>}
         {state.status === "ready" && <Button onClick={() => void installUpdate()}>Reiniciar e atualizar</Button>}
-        <Button variant="secondary" loading={state.status === "checking"} disabled={state.status === "downloading" || state.status === "installing"} onClick={() => void checkForUpdate(true)}>
+        {state.status === "error" && state.during !== "check" && <Button onClick={() => void downloadUpdate()}>Tentar de novo</Button>}
+        <Button variant="secondary" loading={state.status === "checking"} disabled={!canCheck(state) && state.status !== "checking"} onClick={() => void checkForUpdate(true)}>
           <RefreshCw size={16} strokeWidth={1.75} aria-hidden="true" />
           Verificar agora
         </Button>

@@ -1,5 +1,18 @@
 # Changelog
 
+## Não lançado
+
+- 18 ações novas com MCPs de verdade:
+  - Na internet: Pesquisar na internet, Conferir se uma notícia é verdadeira, Notícias sobre um assunto, Resumir um vídeo do YouTube, Vale a pena comprar?, Esta loja é confiável?, Apareceu um erro, e agora?, O que cozinhar com o que tenho e Montar um roteiro de passeio.
+  - No Windows: Menos rastreamento no Windows, Tirar programas que vieram com o PC, Check-up de segurança do PC, Deixar o PC melhor para jogos, Posso apagar esta pasta? e Desfazer uma mudança.
+  - No dia a dia: Encontrar um arquivo perdido, O que levar na mala e Dá para fazer atividade ao ar livre?
+- Busca na internet pelo DuckDuckGo, sem cadastro. É um MCP da comunidade, então o Doable pede permissão antes de instalar.
+- "Encontrar um arquivo perdido" usa o servidor oficial de arquivos em modo só leitura: vê nomes, tamanhos e datas, e não consegue mover nem apagar.
+- As ações que precisam de um link, de uma pergunta ou de uma cidade agora pedem isso numa caixa logo no começo, também com a IA local.
+- A conversa mostra o que o agente está fazendo em português ("Pesquisando na internet") no lugar do nome técnico da ferramenta.
+- Documentos e Área de Trabalho são encontrados mesmo quando ficam dentro do OneDrive.
+- Três coleções novas: Internet sem medo, Windows em ordem e Para o dia a dia.
+
 ## 0.1.1
 
 - Boas-vindas mais simples: assinar o Doable ou conectar o ChatGPT. Os outros jeitos ficam em "Ou conecte o seu próprio agente".

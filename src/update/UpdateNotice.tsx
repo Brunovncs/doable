@@ -63,7 +63,7 @@ export function UpdateNotice() {
     case "error":
       if (state.during === "check") return null;
       return (
-        <button type="button" className={styles.pill} data-error onClick={() => void (state.during === "download" ? downloadUpdate() : installUpdate())} title={state.message}>
+        <button type="button" className={styles.pill} data-error onClick={() => void downloadUpdate()} title={state.message}>
           <RotateCcw size={16} strokeWidth={1.75} aria-hidden="true" />
           <span className={styles.label}>
             <span>Tentar atualizar de novo</span>

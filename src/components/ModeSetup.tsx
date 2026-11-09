@@ -17,7 +17,7 @@ import {
   type ExternalAgentId,
 } from "@/data/connections";
 import { formatUsd } from "@/lib/format";
-import { useFakeAsync } from "@/lib/useFakeAsync";
+import { useDelay, useFakeAsync } from "@/lib/useFakeAsync";
 import { useStore } from "@/state/context";
 import { InfoTip, TitleWithInfo } from "./InfoTip";
 import { PlanCards } from "./PlanCards";
@@ -46,7 +46,7 @@ function useActivate(mode: ExecMode, onDone?: () => void) {
   const { state, dispatch } = useStore();
   const active = state.connection.mode === mode;
   const activate = () => {
-    dispatch({ type: "updateConnection", connection: { mode } });
+    dispatch({ type: "activateMode", mode });
     onDone?.();
   };
   return { active, activate };
@@ -92,9 +92,23 @@ function ChatgptSetup({ onDone }: { onDone?: () => void }) {
   const { state, dispatch } = useStore();
   const { active, activate } = useActivate("chatgpt", onDone);
   const chatgpt = state.connection.chatgpt;
-  const [open, setOpen] = useState(false);
+  // O login simulado: fechado, na tela de consentimento ou conectando depois do "Permitir".
+  const [login, setLogin] = useState<"closed" | "consent" | "connecting">("closed");
   const [cap, setCap] = useState(chatgpt.capPercent);
-  const login = useFakeAsync(900);
+  const connecting = useDelay(900);
+
+  const closeLogin = () => {
+    connecting.cancel();
+    setLogin("closed");
+  };
+  const allow = () => {
+    setLogin("connecting");
+    connecting.start(() => {
+      dispatch({ type: "activateMode", mode: "chatgpt", connection: { chatgpt: { ...chatgpt, connected: true, capPercent: cap } } });
+      setLogin("closed");
+      onDone?.();
+    });
+  };
 
   return (
     <div className={styles.panel}>
@@ -119,35 +133,21 @@ function ChatgptSetup({ onDone }: { onDone?: () => void }) {
           </div>
           <div className={styles.actions}>
             {!active && <Button onClick={activate}>Usar meu plano do ChatGPT</Button>}
-            <Button
-              variant="ghost"
-              onClick={() =>
-                dispatch({
-                  type: "updateConnection",
-                  connection: { chatgpt: { ...chatgpt, connected: false, usedPercent: 0 }, mode: active ? "doable" : state.connection.mode },
-                })
-              }
-            >
+            <Button variant="ghost" onClick={() => dispatch({ type: "disconnectMode", mode: "chatgpt" })}>
               Desconectar
             </Button>
           </div>
         </>
       ) : (
         <div className={styles.actions}>
-          <Button onClick={() => setOpen(true)}>
+          <Button onClick={() => setLogin("consent")}>
             <LogIn size={16} strokeWidth={1.75} aria-hidden="true" />
             Entrar com ChatGPT
           </Button>
         </div>
       )}
 
-      <Dialog
-        open={open}
-        onOpenChange={next => {
-          if (!next) login.cancel();
-          setOpen(next);
-        }}
-      >
+      <Dialog open={login !== "closed"} onOpenChange={open => !open && closeLogin()}>
         <DialogContent title="Usar seu plano do ChatGPT no Doable?" description="Simulação da tela de consentimento.">
           <div className={styles.consent}>
             <ul className={styles.list}>
@@ -166,25 +166,10 @@ function ChatgptSetup({ onDone }: { onDone?: () => void }) {
             </ul>
             <Slider label="Limite semanal para o Doable" min={5} max={100} step={5} value={cap} format={v => `${v}% do plano`} onValueChange={setCap} />
             <div className={styles.actions}>
-              <Button
-                loading={login.pending}
-                onClick={() =>
-                  login.run(() => {
-                    dispatch({ type: "updateConnection", connection: { mode: "chatgpt", chatgpt: { ...chatgpt, connected: true, capPercent: cap } } });
-                    setOpen(false);
-                    onDone?.();
-                  })
-                }
-              >
+              <Button loading={login === "connecting"} onClick={() => login === "consent" && allow()}>
                 Permitir
               </Button>
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  login.cancel();
-                  setOpen(false);
-                }}
-              >
+              <Button variant="secondary" onClick={closeLogin}>
                 Cancelar
               </Button>
             </div>
@@ -225,7 +210,7 @@ function OpenRouterSetup({ onDone }: { onDone?: () => void }) {
             {!active && <Button onClick={activate}>Usar minha conta OpenRouter</Button>}
             <Button
               variant="ghost"
-              onClick={() => dispatch({ type: "updateConnection", connection: { openrouter: { ...account, connected: false }, mode: active ? "doable" : state.connection.mode } })}
+              onClick={() => dispatch({ type: "disconnectMode", mode: "openrouter" })}
             >
               Desconectar
             </Button>
@@ -237,7 +222,7 @@ function OpenRouterSetup({ onDone }: { onDone?: () => void }) {
             loading={connect.pending}
             onClick={() =>
               connect.run(() => {
-                dispatch({ type: "updateConnection", connection: { mode: "openrouter", openrouter: { ...account, connected: true } } });
+                dispatch({ type: "activateMode", mode: "openrouter", connection: { openrouter: { ...account, connected: true } } });
                 onDone?.();
               })
             }
@@ -257,19 +242,24 @@ function ByokSetup({ onDone }: { onDone?: () => void }) {
   const saved = state.connection.byok;
   const [provider, setProvider] = useState<ByokProvider>(saved?.provider ?? "anthropic");
   const [key, setKey] = useState("");
-  const [error, setError] = useState<string>();
-  const check = useFakeAsync(700);
+  // Ou a pessoa está digitando (talvez com a chave recusada), ou a chave está sendo conferida.
+  const [form, setForm] = useState<{ status: "editing"; error?: string } | { status: "checking" }>({ status: "editing" });
+  const checking = useDelay(700);
   const expected = byokProviders.find(p => p.value === provider)!;
+  const error = form.status === "editing" ? form.error : undefined;
 
   function save() {
+    if (form.status === "checking") return;
     const trimmed = key.trim();
     if (!trimmed.startsWith(expected.prefix) || trimmed.length < 20) {
-      setError(`Chaves da ${expected.label} começam com ${expected.prefix} e são mais longas.`);
+      setForm({ status: "editing", error: `Chaves da ${expected.label} começam com ${expected.prefix} e são mais longas.` });
       return;
     }
-    check.run(() => {
-      dispatch({ type: "updateConnection", connection: { mode: "byok", byok: { provider, last4: trimmed.slice(-4), spent: 0 } } });
+    setForm({ status: "checking" });
+    checking.start(() => {
+      dispatch({ type: "activateMode", mode: "byok", connection: { byok: { provider, last4: trimmed.slice(-4), spent: 0 } } });
       setKey("");
+      setForm({ status: "editing" });
       onDone?.();
     });
   }
@@ -285,7 +275,7 @@ function ByokSetup({ onDone }: { onDone?: () => void }) {
           <ActiveNote>{`API ${byokProviders.find(p => p.value === saved.provider)?.label}, chave terminada em ${saved.last4}.`}</ActiveNote>
           <div className={styles.actions}>
             {!active && <Button onClick={activate}>Usar minha chave</Button>}
-            <Button variant="ghost" onClick={() => dispatch({ type: "updateConnection", connection: { byok: null, mode: active ? "doable" : state.connection.mode } })}>
+            <Button variant="ghost" onClick={() => dispatch({ type: "disconnectMode", mode: "byok" })}>
               Remover chave
             </Button>
           </div>
@@ -299,9 +289,10 @@ function ByokSetup({ onDone }: { onDone?: () => void }) {
             value={key}
             autoComplete="off"
             messages={{ showPassword: "Mostrar chave", hidePassword: "Esconder chave" }}
+            disabled={form.status === "checking"}
             onChange={event => {
               setKey(event.target.value);
-              setError(undefined);
+              setForm({ status: "editing" });
             }}
           />
           {error && (
@@ -310,7 +301,7 @@ function ByokSetup({ onDone }: { onDone?: () => void }) {
             </Alert>
           )}
           <div className={styles.actions}>
-            <Button loading={check.pending} onClick={save}>
+            <Button loading={form.status === "checking"} onClick={save}>
               <KeyRound size={16} strokeWidth={1.75} aria-hidden="true" />
               Salvar chave
             </Button>

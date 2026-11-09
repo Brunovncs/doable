@@ -125,6 +125,9 @@ export const mcpCall = (id: string, name: string, args: Record<string, unknown>)
 
 export const mcpStop = (id: string) => invoke<void>("mcp_stop", { id });
 
+/** Ids dos MCPs cujo processo está vivo agora. */
+export const mcpRunning = () => invoke<string[]>("mcp_running");
+
 export function chat(request: ChatRequest, onEvent: (event: ChatEvent) => void): Promise<ChatOutcome> {
   const channel = new Channel<ChatEvent>();
   channel.onmessage = onEvent;

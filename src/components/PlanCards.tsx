@@ -5,9 +5,12 @@ import { BillingPrice, BillingToggle } from "@/components/arc/billing-toggle/bil
 import { Button } from "@/components/arc/button/button";
 import { Dialog, DialogContent } from "@/components/arc/dialog/dialog";
 import { plans, type Plan } from "@/data/connections";
-import { useFakeAsync } from "@/lib/useFakeAsync";
+import { useDelay } from "@/lib/useFakeAsync";
 import { useStore } from "@/state/context";
 import styles from "./PlanCards.module.css";
+
+/** O checkout simulado: fechado, conferindo o plano escolhido ou pagando. */
+type Checkout = { status: "closed" } | { status: "review"; plan: Plan } | { status: "paying"; plan: Plan };
 
 const billingOptions = [
   { value: "monthly", label: "Mensal" },
@@ -18,19 +21,32 @@ const billingOptions = [
 export function PlanCards({ onSubscribed }: { onSubscribed?: () => void }) {
   const { state, dispatch } = useStore();
   const [billing, setBilling] = useState<"monthly" | "yearly">(state.connection.billing);
-  const [checkout, setCheckout] = useState<Plan | null>(null);
-  const pay = useFakeAsync();
+  const [checkout, setCheckout] = useState<Checkout>({ status: "closed" });
+  const payment = useDelay();
   const yearly = billing === "yearly";
   const current = state.connection.mode === "doable" ? state.connection.plan : null;
+  const paying = checkout.status === "paying";
 
   function choose(plan: Plan) {
     if (plan.monthly === 0) {
-      dispatch({ type: "updateConnection", connection: { plan: plan.id, mode: "doable" } });
+      dispatch({ type: "activateMode", mode: "doable", connection: { plan: plan.id } });
       onSubscribed?.();
     } else {
-      setCheckout(plan);
+      setCheckout({ status: "review", plan });
     }
   }
+
+  function pay(plan: Plan) {
+    setCheckout({ status: "paying", plan });
+    payment.start(() => {
+      dispatch({ type: "activateMode", mode: "doable", connection: { plan: plan.id, billing } });
+      setCheckout({ status: "closed" });
+      onSubscribed?.();
+    });
+  }
+
+  // Durante o pagamento a caixa não fecha: não há como desistir de uma cobrança no meio.
+  const close = () => !paying && setCheckout({ status: "closed" });
 
   const price = (plan: Plan) => (yearly ? plan.yearly : plan.monthly);
 
@@ -85,34 +101,25 @@ export function PlanCards({ onSubscribed }: { onSubscribed?: () => void }) {
       </ul>
       <p className={styles.note}>Preços de demonstração. Uma execução é um clique num botão ou uma pergunta ao agente.</p>
 
-      <Dialog open={checkout !== null} onOpenChange={open => !open && !pay.pending && setCheckout(null)}>
-        {checkout && (
-          <DialogContent title={`Assinar o plano ${checkout.name}`} description="Pagamento simulado: nenhum valor é cobrado.">
+      <Dialog open={checkout.status !== "closed"} onOpenChange={open => !open && close()}>
+        {checkout.status !== "closed" && (
+          <DialogContent title={`Assinar o plano ${checkout.plan.name}`} description="Pagamento simulado: nenhum valor é cobrado.">
             <div className={styles.checkout}>
               <div className={styles.summary}>
                 <span>
-                  {checkout.name}, {yearly ? "anual" : "mensal"}
+                  {checkout.plan.name}, {yearly ? "anual" : "mensal"}
                 </span>
                 <span className={styles.total}>
-                  R$ {yearly ? checkout.yearly * 12 : checkout.monthly}
+                  R$ {yearly ? checkout.plan.yearly * 12 : checkout.plan.monthly}
                   {yearly ? " por ano" : " por mês"}
                 </span>
               </div>
-              <p className={styles.note}>{checkout.runs.toLocaleString("pt-BR")} execuções por mês. Cancele quando quiser.</p>
+              <p className={styles.note}>{checkout.plan.runs.toLocaleString("pt-BR")} execuções por mês. Cancele quando quiser.</p>
               <div className={styles.actions}>
-                <Button
-                  loading={pay.pending}
-                  onClick={() =>
-                    pay.run(() => {
-                      dispatch({ type: "updateConnection", connection: { plan: checkout.id, billing, mode: "doable" } });
-                      setCheckout(null);
-                      onSubscribed?.();
-                    })
-                  }
-                >
+                <Button loading={paying} onClick={() => !paying && pay(checkout.plan)}>
                   Assinar
                 </Button>
-                <Button variant="secondary" disabled={pay.pending} onClick={() => setCheckout(null)}>
+                <Button variant="secondary" disabled={paying} onClick={close}>
                   Cancelar
                 </Button>
               </div>

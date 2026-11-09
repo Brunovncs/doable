@@ -11,6 +11,11 @@ import { desktop, errorText } from "@/agent/bridge";
  *   idle|upToDate|error --check--> checking --found--> available --download--> downloading --downloaded--> ready
  *   checking --none--> upToDate        ready --install--> installing (o Windows fecha o app e o instalador reabre)
  *   checking|downloading|installing --fail--> error
+ *   error (no download ou na instalação) --download--> downloading
+ *
+ * Todo erro tem saída: verificar de novo vale para qualquer um, e baixar de novo vale para os dois que já têm uma
+ * versão. Uma instalação que falha também recomeça pelo download, porque o plugin descarta o pacote baixado ao
+ * tentar instalar.
  */
 export type UpdateState =
   | { status: "idle" }
@@ -32,17 +37,20 @@ type UpdateEvent =
   | { type: "install" }
   | { type: "fail"; message: string };
 
+/** Dá para procurar uma versão agora. Com uma atualização encontrada, baixando ou pronta, a busca não a atropela. */
+export const canCheck = (state: UpdateState) => state.status === "idle" || state.status === "upToDate" || state.status === "error";
+
 export function transition(state: UpdateState, event: UpdateEvent): UpdateState {
   switch (event.type) {
     case "check":
-      return state.status === "idle" || state.status === "upToDate" || (state.status === "error" && state.during === "check") ? { status: "checking", manual: event.manual } : state;
+      return canCheck(state) ? { status: "checking", manual: event.manual } : state;
     case "found":
       return state.status === "checking" ? { status: "available", version: event.version, notes: event.notes } : state;
     case "none":
       return state.status === "checking" ? { status: "upToDate", checkedAt: Date.now() } : state;
     case "download":
       if (state.status === "available") return { status: "downloading", version: state.version, notes: state.notes, received: 0 };
-      if (state.status === "error" && state.during === "download" && state.version) return { status: "downloading", version: state.version, received: 0 };
+      if (state.status === "error" && state.during !== "check" && state.version) return { status: "downloading", version: state.version, received: 0 };
       return state;
     case "progress":
       return state.status === "downloading" ? { ...state, received: event.received, total: event.total ?? state.total } : state;
@@ -98,6 +106,8 @@ export async function checkForUpdate(manual = false) {
   lastCheck = Date.now();
   try {
     const update = await check({ timeout: 20_000 });
+    // A busca anterior pode ter deixado um pacote baixado na memória (erro no download ou na instalação).
+    void pending?.close().catch(() => undefined);
     pending = update;
     if (update) send({ type: "found", version: update.version, notes: update.body ?? undefined });
     else send({ type: "none" });

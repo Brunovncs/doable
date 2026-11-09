@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { Check, ChevronDown, Cpu, Download, FlaskConical, RefreshCw, Search } from "lucide-react";
 import { desktop, downloadModel, downloadStatus, errorText, loadModel, unloadModel, type DownloadJob, type Hardware, type LocalModel } from "@/agent/bridge";
+import { dismissRuntimeError, requestRuntimeOp, useRuntimeOp, type RuntimeOp } from "@/agent/localRuntime";
 import { testTools } from "@/agent/runner";
 import { useHardware, useLocalProbe, type ProbeState } from "@/agent/useLocal";
 import { Alert } from "@/components/arc/alert/alert";
@@ -19,6 +20,7 @@ import { contextOptions, fitFor, localById, localRuntimes, recommendedModels, te
 import { formatGb, formatSize } from "@/lib/format";
 import { useFakeAsync } from "@/lib/useFakeAsync";
 import { useStore } from "@/state/context";
+import { isActive } from "@/state/runMachine";
 import type { LocalConfig } from "@/state/types";
 import page from "@/pages/page.module.css";
 import styles from "./LocalSetup.module.css";
@@ -32,12 +34,6 @@ function useLocal() {
   return { state, dispatch, local, update };
 }
 
-/**
- * Uma operação de cada vez no programa de IA: carregar, descarregar ou testar. Com uma só, um teste que carrega o
- * modelo nunca corre ao mesmo tempo que um "Descarregar".
- */
-type LocalOp = { kind: "load" | "unload" | "test"; model: string } | null;
-
 /** Configuração do modo IA local. O básico fica à mostra; o resto, em "Mostrar opções avançadas". */
 export function LocalSetup({ onDone }: { onDone?: () => void }) {
   const { state, dispatch, local, update } = useLocal();
@@ -45,40 +41,26 @@ export function LocalSetup({ onDone }: { onDone?: () => void }) {
   const runtime = localById.get(local.runtime) ?? localRuntimes[0];
   const { state: found, refresh } = useLocalProbe(local.runtime, local.baseUrl);
   const hw = useHardware();
-  const [op, setOp] = useState<LocalOp>(null);
-  const [opError, setOpError] = useState<string | null>(null);
+  // Carregar, descarregar e testar passam pela fila do app inteiro (localRuntime.ts), a mesma das execuções.
+  const op = useRuntimeOp();
   const [advanced, setAdvanced] = useState(false);
+
+  // Um erro antigo não fica esperando a pessoa voltar para esta tela.
+  useEffect(() => dismissRuntimeError, []);
 
   const models = found.status === "ok" ? found.probe.models.filter(m => m.kind === "llm" || m.kind === "vlm") : [];
   const selected = models.find(m => m.id === local.model);
-
-  // Mantém o "encontrado" salvo em dia com a busca de verdade (usado pelo navegador e pelo resumo da barra lateral).
-  const detected = found.status === "ok";
-  useEffect(() => {
-    if (found.status === "loading") return;
-    if (local.detected !== detected) dispatch({ type: "updateLocal", local: { detected } });
-  }, [found.status, detected, local.detected, dispatch]);
+  // Descarregar o modelo no meio de uma execução derrubaria a resposta que está sendo gerada.
+  const inUse = state.runs.some(r => r.engine === "local" && isActive(r.status));
 
   if (!desktop) return <BrowserLocalSetup onDone={onDone} />;
 
   const vram = hw?.gpus[0]?.vramBytes ?? 0;
   const ram = hw?.ramTotal ?? 0;
 
-  const choose = (m: LocalModel) => update({ model: m.id, modelName: m.name, toolCheck: null });
+  const choose = (m: LocalModel) => update({ model: m.id, modelName: m.name });
 
-  const perform = async (next: NonNullable<LocalOp>, task: () => Promise<unknown>) => {
-    if (op) return;
-    setOp(next);
-    setOpError(null);
-    try {
-      await task();
-    } catch (error) {
-      setOpError(errorText(error));
-    } finally {
-      setOp(null);
-      void refresh();
-    }
-  };
+  const perform = (kind: "load" | "unload" | "test", model: string, task: () => Promise<unknown>) => requestRuntimeOp(kind, model, task).finally(() => void refresh());
 
   return (
     <div className={styles.panel}>
@@ -95,7 +77,7 @@ export function LocalSetup({ onDone }: { onDone?: () => void }) {
         value={local.runtime}
         onValueChange={v => {
           const next = localById.get(v as LocalRuntimeId)!;
-          update({ runtime: next.id, baseUrl: next.defaultUrl, detected: false, model: null, modelName: null, toolCheck: null });
+          update({ runtime: next.id, baseUrl: next.defaultUrl });
         }}
         options={localRuntimes.map(r => ({ value: r.id, label: r.name, description: r.requires }))}
       />
@@ -122,18 +104,19 @@ export function LocalSetup({ onDone }: { onDone?: () => void }) {
                   ram={ram}
                   advanced={advanced}
                   op={op}
+                  inUse={inUse}
                   onChoose={() => choose(m)}
-                  onLoad={() => perform({ kind: "load", model: m.id }, () => loadModel(local.runtime, local.baseUrl, m.id, local.contextLength))}
-                  onUnload={() => perform({ kind: "unload", model: m.id }, () => unloadModel(local.runtime, local.baseUrl, m.instanceId ?? m.id))}
+                  onLoad={() => void perform("load", m.id, () => loadModel(local.runtime, local.baseUrl, m.id, local.contextLength))}
+                  onUnload={() => void perform("unload", m.id, () => unloadModel(local.runtime, local.baseUrl, m.instanceId ?? m.id))}
                 />
               ))}
             </div>
           ) : (
             <p className={page.sectionHint}>Nenhum modelo de conversa baixado ainda. Baixe um dos indicados abaixo.</p>
           )}
-          {opError && (
+          {op.status === "idle" && op.error && (
             <Alert tone="danger" title="Não deu certo">
-              {opError}
+              {op.error}
             </Alert>
           )}
         </section>
@@ -157,15 +140,14 @@ export function LocalSetup({ onDone }: { onDone?: () => void }) {
               key={selected.id}
               op={op}
               onRun={() =>
-                perform({ kind: "test", model: selected.id }, async () => {
+                void perform("test", selected.id, async () => {
                   const out = await testTools(local);
                   update({ toolCheck: { model: selected.id, ok: out.ok, ms: out.ms, at: Date.now() } });
-                  return out;
                 })
               }
             />
           )}
-          <AdvancedAddress key={local.runtime} value={local.baseUrl} defaultUrl={runtime.defaultUrl} onSave={baseUrl => update({ baseUrl, detected: false, model: null, modelName: null, toolCheck: null })} />
+          <AdvancedAddress key={local.runtime} value={local.baseUrl} defaultUrl={runtime.defaultUrl} onSave={baseUrl => update({ baseUrl })} />
         </div>
       )}
 
@@ -179,7 +161,7 @@ export function LocalSetup({ onDone }: { onDone?: () => void }) {
           <Button
             disabled={!selected}
             onClick={() => {
-              dispatch({ type: "updateConnection", connection: { mode: "local" } });
+              dispatch({ type: "activateMode", mode: "local" });
               onDone?.();
             }}
           >
@@ -251,6 +233,7 @@ function ModelRow({
   ram,
   advanced,
   op,
+  inUse,
   onChoose,
   onLoad,
   onUnload,
@@ -260,14 +243,16 @@ function ModelRow({
   vram: number;
   ram: number;
   advanced: boolean;
-  op: LocalOp;
+  op: RuntimeOp;
+  inUse: boolean;
   onChoose: () => void;
   onLoad: () => void;
   onUnload: () => void;
 }) {
   const fit = model.sizeBytes && vram ? fitFor(model.sizeBytes, vram, ram) : null;
   const meta = [model.params, model.quantization, model.sizeBytes ? formatSize(model.sizeBytes) : null].filter(Boolean).join(" · ");
-  const mine = op?.model === model.id;
+  const busy = op.status === "busy";
+  const doing = busy && op.model === model.id ? op.kind : null;
   return (
     <div className={`${page.row} ${styles.modelRow}`} data-selected={selected || undefined}>
       <div className={page.rowMain}>
@@ -299,11 +284,11 @@ function ModelRow({
       <div className={page.rowActions}>
         {advanced &&
           (model.loaded ? (
-            <Button variant="ghost" size="sm" loading={mine && op?.kind === "unload"} disabled={Boolean(op)} onClick={onUnload}>
+            <Button variant="ghost" size="sm" loading={doing === "unload"} disabled={busy || inUse} title={inUse ? "Há uma execução usando a IA local agora" : undefined} onClick={onUnload}>
               Descarregar
             </Button>
           ) : (
-            <Button variant="ghost" size="sm" loading={mine && op?.kind === "load"} disabled={Boolean(op)} onClick={onLoad}>
+            <Button variant="ghost" size="sm" loading={doing === "load"} disabled={busy} onClick={onLoad}>
               Carregar
             </Button>
           ))}
@@ -520,10 +505,12 @@ export function LocalBehavior() {
 }
 
 /** O resultado vive aqui só até trocar de modelo: o componente recebe `key` com o id do modelo. */
-function ToolTest({ op, onRun }: { op: LocalOp; onRun: () => Promise<void> }) {
+function ToolTest({ op, onRun }: { op: RuntimeOp; onRun: () => void }) {
   const { local } = useLocal();
-  const check = local.toolCheck && local.toolCheck.model === local.model ? local.toolCheck : null;
-  const testing = op?.kind === "test";
+  // O reducer já descarta o resultado quando o modelo muda (patchLocal), então o que está aqui é do modelo atual.
+  const check = local.toolCheck;
+  const busy = op.status === "busy";
+  const testing = busy && op.kind === "test";
 
   return (
     <section className={styles.block} aria-labelledby="local-test">
@@ -535,7 +522,7 @@ function ToolTest({ op, onRun }: { op: LocalOp; onRun: () => Promise<void> }) {
         info="Manda uma pergunta curta com uma ferramenta falsa. Se o modelo chamar a ferramenta, ele consegue seguir os botões do Doable. Carrega o modelo se precisar."
       />
       <div className={styles.actions}>
-        <Button variant="secondary" loading={testing} disabled={Boolean(op) && !testing} onClick={() => void onRun()}>
+        <Button variant="secondary" loading={testing} disabled={busy && !testing} onClick={onRun}>
           <FlaskConical size={16} strokeWidth={1.75} aria-hidden="true" />
           Testar {local.modelName ?? "o modelo"}
         </Button>
@@ -603,7 +590,7 @@ function BrowserLocalSetup({ onDone }: { onDone?: () => void }) {
         onValueChange={v => {
           detect.cancel();
           const next = localById.get(v as LocalRuntimeId)!;
-          update({ runtime: next.id, baseUrl: next.defaultUrl, detected: false, model: null, modelName: null });
+          update({ runtime: next.id, baseUrl: next.defaultUrl });
         }}
         options={localRuntimes.map(r => ({ value: r.id, label: r.name, description: r.requires }))}
       />
@@ -623,7 +610,7 @@ function BrowserLocalSetup({ onDone }: { onDone?: () => void }) {
               <Button
                 disabled={!local.model}
                 onClick={() => {
-                  dispatch({ type: "updateConnection", connection: { mode: "local" } });
+                  dispatch({ type: "activateMode", mode: "local" });
                   onDone?.();
                 }}
               >

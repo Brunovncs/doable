@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "react";
-import { cancelLive } from "@/agent/runner";
 import { ArrowLeft } from "lucide-react";
 import { RunStatusBadge } from "@/components/RunStatusBadge";
 import { Transcript } from "@/components/Transcript";
@@ -10,6 +9,7 @@ import { TextShimmer } from "@/components/arc/text-shimmer/text-shimmer";
 import { href, navigate } from "@/lib/router";
 import { useCommands } from "@/state/commands";
 import { useStore } from "@/state/context";
+import { isActive } from "@/state/runMachine";
 import type { RunStats } from "@/state/types";
 import page from "./page.module.css";
 import styles from "./RunPage.module.css";
@@ -47,7 +47,7 @@ export function RunPage({ id }: { id: string }) {
     );
   }
 
-  const active = run.status === "running" || run.status === "waiting";
+  const active = isActive(run.status);
   const live = run.engine === "local";
 
   return (
@@ -70,7 +70,7 @@ export function RunPage({ id }: { id: string }) {
           </div>
           <div className={page.rowActions}>
             {active ? (
-              <Button variant="secondary" onClick={() => (live ? cancelLive(run.id) : dispatch({ type: "cancelRun", runId: run.id }))}>
+              <Button variant="secondary" onClick={() => dispatch({ type: "cancelRun", runId: run.id })}>
                 Cancelar
               </Button>
             ) : (
@@ -94,7 +94,7 @@ export function RunPage({ id }: { id: string }) {
       <div ref={end} className={styles.status} aria-live="polite">
         {run.status === "running" && <TextShimmer>{live ? "O modelo está trabalhando no seu computador" : "O agente está trabalhando"}</TextShimmer>}
         {run.status === "waiting" && (
-          <span className={styles.waiting}>{run.messages.some(m => m.kind === "input" && m.status === "pending") ? "Aguardando você preencher" : "Aguardando sua confirmação"}</span>
+          <span className={styles.waiting}>{run.wait?.kind === "input" ? "Aguardando você preencher" : "Aguardando sua confirmação"}</span>
         )}
         {run.status === "cancelled" && <span className={styles.muted}>Você cancelou esta execução.</span>}
         {run.status === "interrupted" && <span className={styles.muted}>O app foi fechado durante esta execução.</span>}

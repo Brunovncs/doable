@@ -566,44 +566,55 @@ fn chat_body(req: &ChatRequest, with_reasoning_flag: bool) -> Value {
     body
 }
 
-#[tauri::command]
-pub async fn local_chat(ai: State<'_, LocalAi>, request: ChatRequest, on_event: Channel<ChatEvent>) -> Result<ChatOutcome, String> {
-    let root = loopback_root(&request.base_url)?;
-    let (id, cancel) = ai.register(&request.run_id);
-    let _guard = CancelGuard { ai: &ai, run_id: request.run_id.clone(), id };
-    let started = Instant::now();
-    let url = format!("{root}/v1/chat/completions");
+/// Um pedido de chat tem duas fases, cada uma com a sua função: abrir a conexão (`open_stream`) e transmitir a
+/// resposta (`pump`). As duas podem ser cortadas pelo cancelamento da execução; o que não é erro nem cancelamento
+/// termina em `StreamEnd::Finished`.
+#[derive(Debug, PartialEq, Eq)]
+enum StreamEnd {
+    Finished,
+    Cancelled,
+}
 
-    let mut resp = None;
+/// Abre a conexão com o modelo. `None` quer dizer que a execução foi cancelada antes de a resposta começar.
+async fn open_stream(ai: &LocalAi, request: &ChatRequest, root: &str, cancel: &Notify) -> Result<Option<reqwest::Response>, String> {
+    let url = format!("{root}/v1/chat/completions");
+    // Primeiro com o campo que desliga o raciocínio; se o runtime recusar o campo (400), de novo sem ele.
     for with_flag in [true, false] {
-        let send = ai.http.post(&url).json(&chat_body(&request, with_flag)).send();
-        let r = tokio::select! {
-            _ = cancel.notified() => return Ok(ChatOutcome { cancelled: true, elapsed_ms: started.elapsed().as_millis() as u64, ..Default::default() }),
-            r = send => r.map_err(|e| unreachable(request.runtime, &root, &e))?,
+        let send = ai.http.post(&url).json(&chat_body(request, with_flag)).send();
+        let resp = tokio::select! {
+            _ = cancel.notified() => return Ok(None),
+            resp = send => resp.map_err(|e| unreachable(request.runtime, root, &e))?,
         };
-        // Se o runtime recusar o campo que desliga o raciocínio, tenta de novo sem ele.
-        if r.status() == reqwest::StatusCode::BAD_REQUEST && with_flag && !request.reasoning {
+        if resp.status() == reqwest::StatusCode::BAD_REQUEST && with_flag && !request.reasoning {
             continue;
         }
-        if !r.status().is_success() {
-            return Err(read_error(r).await);
+        if !resp.status().is_success() {
+            return Err(read_error(resp).await);
         }
-        resp = Some(r);
-        break;
+        return Ok(Some(resp));
     }
-    let resp = resp.ok_or_else(|| "O modelo recusou o pedido.".to_string())?;
+    Err("O modelo recusou o pedido.".into())
+}
 
+/// Lê a resposta até o fim, mandando os pedaços para a tela no máximo a cada 60 ms. Devolve como terminou e o tempo
+/// até o primeiro token.
+async fn pump(
+    resp: reqwest::Response,
+    cancel: &Notify,
+    on_event: &Channel<ChatEvent>,
+    acc: &mut Accumulator,
+    started: Instant,
+) -> Result<(StreamEnd, Option<u64>), String> {
     let mut stream = resp.bytes_stream();
     let mut parser = SseParser::default();
-    let mut acc = Accumulator::default();
     let mut events = vec![];
     let mut last_flush = Instant::now();
-    let mut cancelled = false;
     let mut ttft = None;
+    let mut end = StreamEnd::Finished;
 
     'outer: loop {
         let next = tokio::select! {
-            _ = cancel.notified() => { cancelled = true; break; }
+            _ = cancel.notified() => { end = StreamEnd::Cancelled; break; }
             next = tokio::time::timeout(Duration::from_secs(180), stream.next()) => next,
         };
         let chunk = match next {
@@ -633,10 +644,27 @@ pub async fn local_chat(ai: State<'_, LocalAi>, request: ChatRequest, on_event: 
     for e in events.drain(..) {
         let _ = on_event.send(e);
     }
+    Ok((end, ttft))
+}
+
+#[tauri::command]
+pub async fn local_chat(ai: State<'_, LocalAi>, request: ChatRequest, on_event: Channel<ChatEvent>) -> Result<ChatOutcome, String> {
+    let root = loopback_root(&request.base_url)?;
+    let (id, cancel) = ai.register(&request.run_id);
+    let _guard = CancelGuard { ai: &ai, run_id: request.run_id.clone(), id };
+    let started = Instant::now();
+    let elapsed_ms = || started.elapsed().as_millis() as u64;
+
+    let Some(resp) = open_stream(&ai, &request, &root, &cancel).await? else {
+        return Ok(ChatOutcome { cancelled: true, elapsed_ms: elapsed_ms(), ..Default::default() });
+    };
+    let mut acc = Accumulator::default();
+    let (end, ttft) = pump(resp, &cancel, &on_event, &mut acc, started).await?;
+
     let mut out = acc.finish();
     out.ttft_ms = ttft;
-    out.cancelled = cancelled;
-    out.elapsed_ms = started.elapsed().as_millis() as u64;
+    out.cancelled = end == StreamEnd::Cancelled;
+    out.elapsed_ms = elapsed_ms();
     Ok(out)
 }
 

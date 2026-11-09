@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Bot, Brain, Check, ChevronDown, CircleAlert, LoaderCircle, ShieldCheck, X } from "lucide-react";
-import { resolveLiveApproval, resolveLiveInput, type InputAnswer } from "@/agent/runner";
+import { answerApproval, answerInput, type InputAnswer } from "@/agent/runner";
 import { passwordEvents } from "@/sim/script";
 import { InputView, VisualView } from "./blocks/Blocks";
 import { visualsFromTool } from "./blocks/fromTools";
@@ -113,7 +113,7 @@ function PromptView({ text }: { text: string }) {
 
 function ApprovalView({ message, runId, live }: { message: Extract<RunMessage, { kind: "approval" }>; runId: string; live: boolean }) {
   const { dispatch } = useStore();
-  const resolve = (approved: boolean) => (live ? resolveLiveApproval(runId, approved) : dispatch({ type: "resolveApproval", runId, approved }));
+  const resolve = (approved: boolean) => (live ? answerApproval(runId, approved) : dispatch({ type: "resolveApproval", runId, approved }));
   return (
     <section className={styles.approval} data-status={message.status} aria-label="Pedido de confirmação">
       <div className={styles.approvalHead}>
@@ -154,7 +154,7 @@ function ApprovalView({ message, runId, live }: { message: Extract<RunMessage, {
 function InputMessageView({ message, runId, live }: { message: Extract<RunMessage, { kind: "input" }>; runId: string; live: boolean }) {
   const { dispatch } = useStore();
   const answer = (value: InputAnswer | null) => {
-    if (live) return resolveLiveInput(runId, value);
+    if (live) return answerInput(runId, value);
     if (!value) return dispatch({ type: "resolveInput", runId, cancelled: true });
     // Na demonstração, o fim da ação de senha vem da consulta real.
     const extra = message.field.kind === "secret" && value.count !== undefined ? passwordEvents(value.count) : undefined;
