@@ -165,6 +165,71 @@ fn kill_tree(pid: Option<u32>) {
     let _ = pid;
 }
 
+/// Os MCPs morrem junto com o Doable, mesmo quando ele não sai pelo caminho normal: o updater encerra o processo
+/// para instalar a versão nova, e o instalador fecha o app à força. Sem isso o node ficaria rodando sozinho e
+/// prenderia os arquivos da pasta de dados.
+#[cfg(windows)]
+mod job {
+    use std::{ffi::c_void, sync::OnceLock};
+
+    use windows::{
+        Win32::{
+            Foundation::HANDLE,
+            System::JobObjects::{
+                AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+                JobObjectExtendedLimitInformation, SetInformationJobObject,
+            },
+        },
+        core::PCWSTR,
+    };
+
+    struct Job(HANDLE);
+    // O handle só é lido depois de criado, e o Windows aceita usá-lo de qualquer thread.
+    unsafe impl Send for Job {}
+    unsafe impl Sync for Job {}
+
+    static JOB: OnceLock<Option<Job>> = OnceLock::new();
+
+    /// Põe o processo no job do Doable. O handle do job fica aberto até o app acabar; quando o Windows o fecha,
+    /// encerra tudo o que está dentro, inclusive o node que o npx abriu depois (filhos herdam o job).
+    pub fn adopt(process: *mut c_void) {
+        let job = JOB.get_or_init(|| unsafe {
+            let job = CreateJobObjectW(None, PCWSTR::null()).ok()?;
+            let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let size = size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32;
+            SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info as *const _ as *const c_void, size).ok()?;
+            Some(Job(job))
+        });
+        if let Some(job) = job {
+            unsafe {
+                let _ = AssignProcessToJobObject(job.0, HANDLE(process));
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::os::windows::io::AsRawHandle;
+
+        use windows::{
+            Win32::{Foundation::HANDLE, System::JobObjects::IsProcessInJob},
+            core::BOOL,
+        };
+
+        #[test]
+        fn adopted_process_joins_the_job() {
+            let mut child = std::process::Command::new("cmd").args(["/c", "ping -n 30 127.0.0.1 >nul"]).spawn().expect("cmd");
+            super::adopt(child.as_raw_handle());
+            let job = super::JOB.get().and_then(Option::as_ref).expect("job criado");
+            let mut inside = BOOL(0);
+            unsafe { IsProcessInJob(HANDLE(child.as_raw_handle()), Some(job.0), &mut inside) }.expect("IsProcessInJob");
+            let _ = child.kill();
+            assert!(inside.as_bool());
+        }
+    }
+}
+
 impl McpHub {
     /// Fecha todos os MCPs. Usado quando o app sai.
     pub fn stop_all_blocking(&self) {
@@ -223,6 +288,11 @@ async fn spawn(app: &AppHandle, spec: &McpSpec) -> Result<Arc<Server>, String> {
     cmd.creation_flags(0x0800_0000);
 
     let mut child = cmd.spawn().map_err(|e| format!("Não consegui rodar o npx (o Node.js está instalado?): {e}"))?;
+    // Logo depois de criar: o cmd do npx leva bem mais que isso para abrir o node, que então já nasce no job.
+    #[cfg(windows)]
+    if let Some(handle) = child.raw_handle() {
+        job::adopt(handle);
+    }
     let stdin = child.stdin.take().ok_or("sem stdin")?;
     let stdout = child.stdout.take().ok_or("sem stdout")?;
     let stderr = child.stderr.take().ok_or("sem stderr")?;
