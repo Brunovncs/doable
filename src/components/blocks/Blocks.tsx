@@ -1,0 +1,240 @@
+import { useState, type FormEvent } from "react";
+import { Check, CircleAlert, CircleCheck, LockKeyhole, MessageSquareText, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Alert } from "@/components/arc/alert/alert";
+import { Badge } from "@/components/arc/badge/badge";
+import { Button } from "@/components/arc/button/button";
+import { PasswordField } from "@/components/arc/password-field/password-field";
+import { Textarea } from "@/components/arc/textarea/textarea";
+import type { InputAnswer } from "@/agent/runner";
+import type { Tone, Visual } from "@/data/types";
+import { pwnedCount, pwnedOutcome } from "@/lib/pwned";
+import type { RunMessage } from "@/state/types";
+import styles from "./Blocks.module.css";
+
+const badgeTone = (tone: Tone | undefined) => (tone === "success" || tone === "warning" || tone === "danger" ? tone : "neutral");
+
+/** Um bloco visual da conversa: medidores, divisão do disco, lista curta ou veredito. */
+export function VisualView({ visual }: { visual: Visual }) {
+  switch (visual.type) {
+    case "meters":
+      return (
+        <section className={styles.card} aria-label={visual.title}>
+          <h3 className={styles.title}>{visual.title}</h3>
+          <div className={styles.meters}>
+            {visual.items.map(item => (
+              <div key={item.label} className={styles.meter}>
+                <div className={styles.meterHead}>
+                  <span className={styles.meterLabel}>{item.label}</span>
+                  <span className={styles.meterValue} data-tone={item.tone ?? "neutral"}>
+                    {Math.round(item.percent)}%
+                  </span>
+                </div>
+                {/* O Progress do Arc é de tarefa em andamento e tem uma cor só; aqui a cor diz se o uso preocupa. */}
+                <div
+                  className={styles.track}
+                  role="meter"
+                  aria-label={item.label}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(item.percent)}
+                  aria-valuetext={`${Math.round(item.percent)}%, ${item.caption}`}
+                >
+                  <span className={styles.fill} data-tone={item.tone ?? "neutral"} style={{ width: `${Math.max(2, Math.min(100, item.percent))}%` }} />
+                </div>
+                <span className={styles.caption}>{item.caption}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      );
+    case "breakdown": {
+      // O UsageMeter do Arc é de cota de plano, com textos fixos em inglês; aqui é só a divisão do espaço.
+      const total = visual.segments.reduce((sum, s) => sum + s.value, 0) || 1;
+      const amount = (v: number) => `${v.toLocaleString("pt-BR", { maximumFractionDigits: v < 10 ? 1 : 0 })} ${visual.unit}`;
+      // Vários pedaços com a mesma cor (as pastas, todas "accent") ganham tons cada vez mais claros para se distinguir.
+      const seen = new Map<string, number>();
+      const shade = visual.segments.map(s => {
+        const tone = s.tone ?? "neutral";
+        const n = seen.get(tone) ?? 0;
+        seen.set(tone, n + 1);
+        return Math.min(n, 3);
+      });
+      return (
+        <section className={styles.card} aria-label={visual.title}>
+          <div className={styles.head}>
+            <h3 className={styles.title}>{visual.title}</h3>
+            {visual.caption && <span className={styles.caption}>{visual.caption}</span>}
+          </div>
+          <div className={styles.stack} role="img" aria-label={visual.segments.map(s => `${s.label}: ${amount(s.value)}`).join(", ")}>
+            {visual.segments.map((s, i) => (
+              <span key={s.label} className={styles.segment} data-tone={s.tone ?? "neutral"} data-shade={shade[i]} style={{ flexGrow: s.value }} />
+            ))}
+          </div>
+          <ul className={styles.legend}>
+            {visual.segments.map((s, i) => (
+              <li key={s.label} className={styles.legendItem}>
+                <span className={styles.swatch} data-tone={s.tone ?? "neutral"} data-shade={shade[i]} aria-hidden="true" />
+                <span className={styles.legendText}>
+                  <span className={styles.legendLabel}>{s.label}</span>
+                  <span className={styles.legendValue}>
+                    {amount(s.value)} <span className={styles.caption}>{Math.round((s.value / total) * 100)}%</span>
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      );
+    }
+    case "list":
+      return (
+        <section className={styles.card} aria-label={visual.title}>
+          <div className={styles.head}>
+            <h3 className={styles.title}>{visual.title}</h3>
+            {visual.caption && <span className={styles.caption}>{visual.caption}</span>}
+          </div>
+          <ul className={styles.rows}>
+            {visual.items.map((item, i) => (
+              <li key={`${item.label}-${i}`} className={styles.row}>
+                <span className={styles.rowText}>
+                  <span className={styles.rowLabel}>{item.label}</span>
+                  {item.meta && <span className={styles.caption}>{item.meta}</span>}
+                </span>
+                {item.badge && (
+                  <Badge tone={badgeTone(item.tone)} size="sm" dot>
+                    {item.badge}
+                  </Badge>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      );
+    case "verdict": {
+      const Icon = visual.tone === "success" ? CircleCheck : visual.tone === "danger" ? CircleAlert : visual.tone === "warning" ? TriangleAlert : ShieldCheck;
+      return (
+        <section className={styles.verdict} data-tone={visual.tone} aria-label={visual.title}>
+          <Icon size={24} strokeWidth={1.75} className={styles.verdictIcon} aria-hidden="true" />
+          <div className={styles.verdictText}>
+            <h3 className={styles.verdictTitle}>{visual.title}</h3>
+            <p className={styles.verdictDetail}>{visual.detail}</p>
+          </div>
+        </section>
+      );
+    }
+  }
+}
+
+type InputMessage = Extract<RunMessage, { kind: "input" }>;
+
+/**
+ * Um pedido no meio da execução. A senha vive só no estado deste componente: é conferida aqui (k-anonimato),
+ * apagada logo depois, e para fora sai apenas a contagem.
+ */
+export function InputView({ message, onAnswer }: { message: InputMessage; onAnswer: (answer: InputAnswer | null) => void }) {
+  const { field } = message;
+  const secret = field.kind === "secret";
+  const Icon = secret ? LockKeyhole : MessageSquareText;
+
+  if (message.status !== "pending") {
+    return (
+      <section className={styles.input} data-status={message.status} aria-label={field.title}>
+        <div className={styles.inputHead}>
+          <Icon size={20} strokeWidth={1.75} className={styles.inputIcon} aria-hidden="true" />
+          <div className={styles.inputText}>
+            <h3 className={styles.title}>{field.title}</h3>
+            {message.status === "cancelled" ? (
+              <p className={styles.caption}>Você não enviou.</p>
+            ) : secret ? (
+              <p className={styles.masked} aria-label="Senha escondida">
+                {message.shown}
+              </p>
+            ) : (
+              <p className={styles.sent}>{message.shown}</p>
+            )}
+          </div>
+        </div>
+        {message.outcome && (
+          <div>
+            <Badge tone={badgeTone(message.outcome.tone)} size="sm" icon={message.outcome.tone === "success" ? <Check size={12} strokeWidth={2} /> : <CircleAlert size={12} strokeWidth={2} />}>
+              {message.outcome.text}
+            </Badge>
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  return <PendingInput message={message} onAnswer={onAnswer} />;
+}
+
+function PendingInput({ message, onAnswer }: { message: InputMessage; onAnswer: (answer: InputAnswer | null) => void }) {
+  const { field } = message;
+  const secret = field.kind === "secret";
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const Icon = secret ? LockKeyhole : MessageSquareText;
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const text = value.trim();
+    if (!text || busy) return;
+    if (!secret) {
+      onAnswer({ shown: text });
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const count = await pwnedCount(value);
+      setValue("");
+      onAnswer({ shown: "••••••••••", count, outcome: pwnedOutcome(count) });
+    } catch {
+      setError("Não deu para consultar agora. Confira a internet e tente de novo.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className={styles.input} data-status="pending" data-secret={secret || undefined} aria-label={field.title} onSubmit={submit}>
+      <div className={styles.inputHead}>
+        <Icon size={20} strokeWidth={1.75} className={styles.inputIcon} aria-hidden="true" />
+        <div className={styles.inputText}>
+          <h3 className={styles.title}>{field.title}</h3>
+          <p className={styles.detail}>{field.detail}</p>
+        </div>
+      </div>
+
+      {secret ? (
+        <PasswordField
+          label={field.label}
+          value={value}
+          onChange={e => setValue(e.target.value)}
+          autoComplete="off"
+          autoFocus
+          disabled={busy}
+          messages={{ showPassword: "Mostrar senha", hidePassword: "Esconder senha" }}
+        />
+      ) : (
+        <Textarea label={field.label} value={value} onChange={e => setValue(e.target.value)} placeholder={field.placeholder} rows={4} autoFocus />
+      )}
+
+      <p className={styles.note}>
+        <ShieldCheck size={16} strokeWidth={1.75} className={styles.noteIcon} aria-hidden="true" />
+        <span>{field.note}</span>
+      </p>
+
+      {error && <Alert tone="danger" title={error} />}
+
+      <div className={styles.actions}>
+        <Button type="submit" disabled={!value.trim() || busy}>
+          {busy ? "Conferindo" : field.submitLabel}
+        </Button>
+        <Button type="button" variant="secondary" disabled={busy} onClick={() => onAnswer(null)}>
+          Agora não
+        </Button>
+      </div>
+    </form>
+  );
+}

@@ -1,6 +1,9 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Bot, Brain, Check, ChevronDown, CircleAlert, LoaderCircle, ShieldCheck, X } from "lucide-react";
-import { resolveLiveApproval } from "@/agent/runner";
+import { resolveLiveApproval, resolveLiveInput, type InputAnswer } from "@/agent/runner";
+import { passwordEvents } from "@/sim/script";
+import { InputView, VisualView } from "./blocks/Blocks";
+import { visualsFromTool } from "./blocks/fromTools";
 import { Alert } from "@/components/arc/alert/alert";
 import { Badge } from "@/components/arc/badge/badge";
 import { navigate } from "@/lib/router";
@@ -56,22 +59,20 @@ function MessageView({ message, runId, live }: { message: RunMessage; runId: str
       );
     case "approval":
       return <ApprovalView message={message} runId={runId} live={live} />;
+    case "input":
+      return <InputMessageView message={message} runId={runId} live={live} />;
+    case "visual":
+      return <VisualView visual={message.visual} />;
     case "result":
       return (
         <section className={styles.result} aria-label={message.title}>
           <h3 className={styles.resultTitle}>{message.title}</h3>
           <dl className={styles.resultList}>
             {message.items.map(item => (
-              <div key={item.label} className={styles.resultRow}>
+              <div key={item.label} className={styles.resultTile}>
                 <dt>{item.label}</dt>
-                <dd>
-                  {item.tone && item.tone !== "neutral" ? (
-                    <Badge tone={item.tone} size="sm" dot>
-                      {item.value}
-                    </Badge>
-                  ) : (
-                    <span className={styles.resultValue}>{item.value}</span>
-                  )}
+                <dd className={styles.resultValue} data-tone={item.tone ?? "neutral"}>
+                  {item.value}
                 </dd>
               </div>
             ))}
@@ -122,6 +123,16 @@ function ApprovalView({ message, runId, live }: { message: Extract<RunMessage, {
           <p className={styles.approvalDetail}>{message.detail}</p>
         </div>
       </div>
+      {message.items && message.items.length > 0 && (
+        <ul className={styles.approvalItems}>
+          {message.items.map(item => (
+            <li key={item.label} className={styles.approvalItem}>
+              <span>{item.label}</span>
+              {item.meta && <span className={styles.approvalMeta}>{item.meta}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
       {message.status === "pending" ? (
         <div className={styles.approvalActions}>
           <Button onClick={() => resolve(true)}>Permitir</Button>
@@ -138,6 +149,18 @@ function ApprovalView({ message, runId, live }: { message: Extract<RunMessage, {
       )}
     </section>
   );
+}
+
+function InputMessageView({ message, runId, live }: { message: Extract<RunMessage, { kind: "input" }>; runId: string; live: boolean }) {
+  const { dispatch } = useStore();
+  const answer = (value: InputAnswer | null) => {
+    if (live) return resolveLiveInput(runId, value);
+    if (!value) return dispatch({ type: "resolveInput", runId, cancelled: true });
+    // Na demonstração, o fim da ação de senha vem da consulta real.
+    const extra = message.field.kind === "secret" && value.count !== undefined ? passwordEvents(value.count) : undefined;
+    dispatch({ type: "resolveInput", runId, shown: value.shown, outcome: value.outcome, extra });
+  };
+  return <InputView message={message} onAnswer={answer} />;
 }
 
 function ThinkingView({ message }: { message: Extract<RunMessage, { kind: "thinking" }> }) {
@@ -179,6 +202,32 @@ function StepView({ message }: { message: Extract<RunMessage, { kind: "step" }> 
     );
   }
   const hasArgs = Boolean(tool.args && typeof tool.args === "object" && Object.keys(tool.args).length > 0);
+  const visuals = message.status === "done" && tool.source === "native" ? visualsFromTool(tool.name, tool.result) : [];
+  return (
+    <div className={styles.toolBlock}>
+      <ToolStepRow message={message} tool={tool} icon={icon} hasArgs={hasArgs} open={open} setOpen={setOpen} />
+      {visuals.map((visual, i) => (
+        <VisualView key={i} visual={visual} />
+      ))}
+    </div>
+  );
+}
+
+function ToolStepRow({
+  message,
+  tool,
+  icon,
+  hasArgs,
+  open,
+  setOpen,
+}: {
+  message: Extract<RunMessage, { kind: "step" }>;
+  tool: ToolTrace;
+  icon: ReactNode;
+  hasArgs: boolean;
+  open: boolean;
+  setOpen: (fn: (v: boolean) => boolean) => void;
+}) {
   return (
     <div className={styles.toolStep}>
       <button type="button" className={styles.step} data-status={message.status} aria-expanded={open} onClick={() => setOpen(v => !v)}>

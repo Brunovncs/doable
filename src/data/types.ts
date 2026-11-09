@@ -33,17 +33,48 @@ export interface Mcp {
   readOnly?: string[];
 }
 
+export type Tone = "success" | "warning" | "danger" | "neutral";
+
 export interface SimResultItem {
   label: string;
   value: string;
-  tone?: "success" | "warning" | "danger" | "neutral";
+  tone?: Tone;
+}
+
+/**
+ * Um bloco visual na conversa, no lugar de mais uma linha de "usei a ferramenta tal": medidores, a divisão do
+ * disco, uma lista curta ou um veredito. Vem do roteiro simulado ou é montado do resultado de uma ferramenta real.
+ */
+export type Visual =
+  | { type: "meters"; title: string; items: { label: string; percent: number; caption: string; tone?: Tone }[] }
+  | { type: "breakdown"; title: string; caption?: string; unit: string; segments: { label: string; value: number; tone?: Tone | "accent" | "free" }[] }
+  | { type: "list"; title: string; caption?: string; items: { label: string; meta?: string; badge?: string; tone?: Tone }[] }
+  | { type: "verdict"; tone: Tone; title: string; detail: string };
+
+/**
+ * Algo que a ação precisa pedir à pessoa no meio da execução. `secret` é uma senha: fica só na memória da tela,
+ * nunca vai para o estado nem para o modelo, e é conferida no Have I Been Pwned por k-anonimato (só os 5 primeiros
+ * caracteres do SHA-1 saem do computador). `message` é um texto para colar, como uma mensagem suspeita.
+ */
+export interface InputField {
+  kind: "secret" | "message";
+  title: string;
+  detail: string;
+  label: string;
+  placeholder?: string;
+  submitLabel: string;
+  note: string;
 }
 
 /** Roteiro da execução simulada de uma ação. */
 export interface ActionSim {
+  /** Pedido feito antes das ferramentas. Uma senha (`secret`) troca o resto do roteiro pelo resultado da consulta. */
+  input?: InputField;
   tools: { name: string; label: string }[];
+  /** Blocos mostrados depois das ferramentas, antes da explicação. */
+  visuals?: Visual[];
   explanation: string;
-  approval?: { title: string; detail: string; doneText: string; deniedText: string };
+  approval?: { title: string; detail: string; items?: { label: string; meta?: string }[]; doneText: string; deniedText: string };
   result: { title: string; items: SimResultItem[] };
 }
 

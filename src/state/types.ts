@@ -1,5 +1,5 @@
 import type { ByokProvider, ExecMode, ExternalAgentId, LocalRuntimeId, PlanId } from "@/data/connections";
-import type { SimResultItem } from "@/data/types";
+import type { InputField, SimResultItem, Tone, Visual } from "@/data/types";
 
 export type LimitCta = "plans" | "connect" | "settings";
 
@@ -19,7 +19,10 @@ export type RunMessage =
   | { id: string; kind: "agent"; text: string; streaming?: boolean }
   | { id: string; kind: "thinking"; text: string; status: "running" | "done"; ms?: number }
   | { id: string; kind: "step"; label: string; detail?: string; status: "running" | "done" | "error"; tool?: ToolTrace }
-  | { id: string; kind: "approval"; title: string; detail: string; status: "pending" | "approved" | "denied" }
+  | { id: string; kind: "approval"; title: string; detail: string; items?: { label: string; meta?: string }[]; status: "pending" | "approved" | "denied" }
+  /** `shown` é o que fica na tela depois de enviar (a senha vira pontos); `outcome`, o resultado da conferência. */
+  | { id: string; kind: "input"; field: InputField; status: "pending" | "done" | "cancelled"; shown?: string; outcome?: { tone: Tone; text: string } }
+  | { id: string; kind: "visual"; visual: Visual }
   | { id: string; kind: "result"; title: string; items: SimResultItem[] }
   | { id: string; kind: "suggestions"; actionIds: string[] }
   | { id: string; kind: "error"; title: string; detail: string }
@@ -31,6 +34,8 @@ export type SimEvent =
   | { type: "stepDone"; delay: number; stepId: string }
   | { type: "mcpInstalled"; delay: number; mcpId: string }
   | { type: "approval"; delay: number; message: Extract<RunMessage, { kind: "approval" }>; onApprove: SimEvent[]; onDeny: SimEvent[] }
+  /** Espera a pessoa preencher um pedido; `onSubmit` segue depois, `onCancel` se ela desistir. */
+  | { type: "input"; delay: number; message: Extract<RunMessage, { kind: "input" }>; onSubmit: SimEvent[]; onCancel: SimEvent[] }
   | { type: "finish"; delay: number };
 
 export type RunStatus = "running" | "waiting" | "done" | "cancelled" | "interrupted" | "blocked" | "failed";

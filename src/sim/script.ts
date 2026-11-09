@@ -54,24 +54,66 @@ export function actionScript(action: Action, installedMcps: string[], mode: Exec
     queue.push(msg(700, { id: uid("agent"), kind: "agent", text: "Os MCPs dessa ação já estão instalados. Começando." }));
   }
 
-  for (const tool of action.sim.tools) queue.push(...step(tool.label, tool.name, 1300));
+  const rest: SimEvent[] = [];
+  for (const tool of action.sim.tools) rest.push(...step(tool.label, tool.name, 1300));
+  for (const visual of action.sim.visuals ?? []) rest.push(msg(450, { id: uid("visual"), kind: "visual", visual }));
 
-  queue.push(msg(600, { id: uid("agent"), kind: "agent", text: action.sim.explanation }));
+  rest.push(msg(600, { id: uid("agent"), kind: "agent", text: action.sim.explanation }));
   const result = msg(500, { id: uid("result"), kind: "result", title: action.sim.result.title, items: action.sim.result.items });
 
   if (action.sim.approval) {
     const a = action.sim.approval;
-    queue.push({
+    rest.push({
       type: "approval",
       delay: 700,
-      message: { id: uid("approval"), kind: "approval", title: a.title, detail: a.detail, status: "pending" },
+      message: { id: uid("approval"), kind: "approval", title: a.title, detail: a.detail, items: a.items, status: "pending" },
       onApprove: [...step("Aplicando a mudança", undefined, 1500, 300), msg(400, { id: uid("agent"), kind: "agent", text: a.doneText }), result, { type: "finish", delay: 200 }],
       onDeny: [msg(400, { id: uid("agent"), kind: "agent", text: a.deniedText }), result, { type: "finish", delay: 200 }],
     });
   } else {
-    queue.push(result, { type: "finish", delay: 200 });
+    rest.push(result, { type: "finish", delay: 200 });
+  }
+
+  const input = action.sim.input;
+  if (input) {
+    queue.push({
+      type: "input",
+      delay: 600,
+      message: { id: uid("input"), kind: "input", field: input, status: "pending" },
+      // A senha é conferida de verdade na tela, e o resto do roteiro vem do resultado (passwordEvents).
+      onSubmit: input.kind === "secret" ? [] : rest,
+      onCancel: [msg(300, { id: uid("agent"), kind: "agent", text: "Tudo bem, parei por aqui. Quando quiser, é só rodar de novo." }), { type: "finish", delay: 100 }],
+    });
+  } else {
+    queue.push(...rest);
   }
   return { messages, queue };
+}
+
+/** O fim da ação de senha vazada, a partir do que a consulta real devolveu. */
+export function passwordEvents(count: number): SimEvent[] {
+  const found = count > 0;
+  const text = found
+    ? `Essa senha já apareceu ${count.toLocaleString("pt-BR")} ${count === 1 ? "vez" : "vezes"} em vazamentos. Quem tenta invadir contas testa primeiro as senhas dessas listas, então troque agora em todos os lugares onde você usa ela, por uma senha nova e diferente em cada site. Um gerenciador de senhas ajuda a não precisar decorar.`
+    : "Boa notícia: essa senha não aparece em nenhum vazamento conhecido. Isso não garante que ela seja forte. Se for curta ou se você usa a mesma em vários sites, vale trocar mesmo assim.";
+  return [
+    msg(500, { id: uid("agent"), kind: "agent", text }),
+    msg(400, {
+      id: uid("result"),
+      kind: "result",
+      title: "Resultado",
+      items: found
+        ? [
+            { label: "Vezes em vazamentos", value: count.toLocaleString("pt-BR"), tone: "danger" },
+            { label: "O que fazer", value: "Trocar agora", tone: "danger" },
+          ]
+        : [
+            { label: "Vezes em vazamentos", value: "0", tone: "success" },
+            { label: "O que fazer", value: "Nada urgente", tone: "success" },
+          ],
+    }),
+    { type: "finish", delay: 200 },
+  ];
 }
 
 const normalize = (text: string) => text.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[̀-ͯ]/g, "");

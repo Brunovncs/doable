@@ -93,7 +93,9 @@ export function RunPage({ id }: { id: string }) {
 
       <div ref={end} className={styles.status} aria-live="polite">
         {run.status === "running" && <TextShimmer>{live ? "O modelo está trabalhando no seu computador" : "O agente está trabalhando"}</TextShimmer>}
-        {run.status === "waiting" && <span className={styles.waiting}>Aguardando sua confirmação</span>}
+        {run.status === "waiting" && (
+          <span className={styles.waiting}>{run.messages.some(m => m.kind === "input" && m.status === "pending") ? "Aguardando você preencher" : "Aguardando sua confirmação"}</span>
+        )}
         {run.status === "cancelled" && <span className={styles.muted}>Você cancelou esta execução.</span>}
         {run.status === "interrupted" && <span className={styles.muted}>O app foi fechado durante esta execução.</span>}
       </div>

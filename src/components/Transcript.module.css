@@ -204,10 +204,58 @@
 
 .resultList {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: var(--space-3);
   margin: 0;
 }
 
-.resultRow {
+/* Cada número num quadro: o valor grande, a cor só quando diz algo (bom, atenção, problema). */
+.resultTile {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+}
+
+.resultTile dt {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.resultValue {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-display, -0.02em);
+}
+
+.resultValue[data-tone="success"] {
+  color: var(--success);
+}
+
+.resultValue[data-tone="warning"] {
+  color: var(--warning);
+}
+
+.resultValue[data-tone="danger"] {
+  color: var(--danger);
+}
+
+.approvalItems {
+  display: grid;
+  margin: 0;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  list-style: none;
+}
+
+.approvalItem {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -216,21 +264,20 @@
   font-size: var(--text-sm);
 }
 
-.resultRow + .resultRow {
+.approvalItem + .approvalItem {
   border-top: 1px solid var(--border-subtle);
 }
 
-.resultRow dt {
-  color: var(--text-secondary);
+.approvalMeta {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-align: right;
 }
 
-.resultRow dd {
-  margin: 0;
-}
-
-.resultValue {
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
+.toolBlock {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
 }
 
 .suggestions {

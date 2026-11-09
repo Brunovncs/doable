@@ -1,7 +1,7 @@
-import { actionById, mcpById } from "@/data/catalog";
+import { actionById, mcpById, passwordField } from "@/data/catalog";
 import { localById } from "@/data/local";
 import { buildPrompt, installLine } from "@/data/prompt";
-import type { Action, Mcp } from "@/data/types";
+import type { Action, InputField, Mcp, Tone } from "@/data/types";
 import { uid } from "@/sim/script";
 import { isActive, sealHistory } from "@/state/runMachine";
 import { store } from "@/state/storeRef";
@@ -24,6 +24,15 @@ interface Control {
   runId: string;
   aborted: boolean;
   waiter: ((approved: boolean) => void) | null;
+  inputWaiter: ((answer: InputAnswer | null) => void) | null;
+}
+
+/** O que a caixa de pedido devolve. A senha em si nunca chega aqui: só a contagem da conferência. */
+export interface InputAnswer {
+  shown: string;
+  outcome?: { tone: Tone; text: string };
+  count?: number;
+  error?: string;
 }
 
 const controls = new Map<string, Control>();
@@ -31,7 +40,7 @@ const controls = new Map<string, Control>();
 function begin(runId: string): Control {
   const previous = controls.get(runId);
   if (previous) abort(previous);
-  const control: Control = { runId, aborted: false, waiter: null };
+  const control: Control = { runId, aborted: false, waiter: null, inputWaiter: null };
   controls.set(runId, control);
   return control;
 }
@@ -40,6 +49,8 @@ function abort(control: Control) {
   control.aborted = true;
   control.waiter?.(false);
   control.waiter = null;
+  control.inputWaiter?.(null);
+  control.inputWaiter = null;
 }
 
 const runOf = (id: string) => store().get().runs.find(r => r.id === id);
@@ -53,6 +64,29 @@ function alive(control: Control): boolean {
 export function resolveLiveApproval(runId: string, approved: boolean) {
   store().dispatch({ type: "resolveApproval", runId, approved });
   controls.get(runId)?.waiter?.(approved);
+}
+
+export function resolveLiveInput(runId: string, answer: InputAnswer | null) {
+  store().dispatch({ type: "resolveInput", runId, cancelled: !answer, shown: answer?.shown, outcome: answer?.outcome });
+  controls.get(runId)?.inputWaiter?.(answer);
+}
+
+function askInput(control: Control, field: InputField): Promise<InputAnswer | null> {
+  const { dispatch } = store();
+  dispatch({ type: "runAppend", runId: control.runId, message: { id: uid("input"), kind: "input", field, status: "pending" } });
+  dispatch({ type: "runEvent", runId: control.runId, event: "askApproval" });
+  return new Promise(resolve => {
+    const settle = (answer: InputAnswer | null) => {
+      window.clearInterval(watch);
+      control.inputWaiter = null;
+      resolve(answer);
+    };
+    const watch = window.setInterval(() => {
+      const run = runOf(control.runId);
+      if (control.aborted || !run || run.status === "cancelled") settle(null);
+    }, 1000);
+    control.inputWaiter = settle;
+  });
 }
 
 export function cancelLive(runId: string) {
@@ -332,6 +366,16 @@ async function executeTool(
     }
     case "doable":
       return doableTool(control, action, call.name, args);
+    case "secret": {
+      const answer = await askInput(control, action?.sim.input?.kind === "secret" ? action.sim.input : passwordField);
+      if (!alive(control)) return { ok: false, motivo: "Cancelado." };
+      if (!answer) return record(runId, call.name, {}, "doable", { ok: false, motivo: "A pessoa fechou a caixa sem digitar a senha." }, "done", "Conferência de senha cancelada");
+      const result =
+        answer.count === undefined
+          ? { ok: false, erro: answer.error ?? "Não deu para consultar agora." }
+          : { ok: true, vezes_em_vazamentos: answer.count, aviso: "A senha não foi mostrada a você nem enviada. Explique o resultado sem pedir a senha." };
+      return record(runId, call.name, {}, "doable", result, answer.count === undefined ? "error" : "done");
+    }
     case "native": {
       const stepId = startStep(runId, call.name, args, "native");
       const t0 = performance.now();

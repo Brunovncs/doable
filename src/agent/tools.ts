@@ -7,8 +7,9 @@ import type { McpStart, McpTool, ToolDef } from "./bridge";
  * - `native`: lida de verdade neste computador pelo Rust, só leitura;
  * - `sim`: o MCP ainda não existe, então devolve dados de demonstração marcados como tal;
  * - `write`: mudaria algo no computador ou fora dele. Sempre pede confirmação e, nesta versão, não aplica nada.
+ * - `secret`: pede uma senha numa caixa do Doable e devolve ao modelo só o resultado, nunca a senha.
  */
-type Kind = "native" | "sim" | "write";
+type Kind = "native" | "sim" | "write" | "secret";
 
 interface Spec {
   label: string;
@@ -59,6 +60,12 @@ const specs: Record<string, Spec> = {
   printer_list: { label: "Procurando impressoras", kind: "sim", description: "Impressoras instaladas e se estão conectadas." },
   printer_queue: { label: "Lendo a fila de impressão", kind: "sim", description: "Documentos parados na fila de impressão." },
   printer_reset_queue: { label: "Limpando a fila de impressão", kind: "write", description: "Cancela os documentos presos na fila. Pede confirmação.", params: { impressora: text("Nome da impressora") } },
+  password_check: {
+    label: "Conferindo a senha em vazamentos",
+    kind: "secret",
+    description:
+      "Pede a senha à pessoa numa caixa protegida do Doable e confere no Have I Been Pwned por k-anonimato. Devolve só quantas vezes ela apareceu em vazamentos; você nunca vê a senha. Não peça a senha no chat.",
+  },
   breach_lookup: { label: "Consultando vazamentos conhecidos", kind: "sim", description: "Se um e-mail aparece em vazamentos conhecidos.", params: { email: text("E-mail") } },
   drive_list: { label: "Conferindo o que já está na nuvem", kind: "sim", description: "Arquivos já enviados ao armazenamento em nuvem." },
   drive_upload: { label: "Enviando para a nuvem", kind: "write", description: "Envia arquivos para a nuvem. Pede confirmação.", params: { arquivos: { type: "array", items: { type: "string" }, description: "Arquivos" } }, required: ["arquivos"] },
@@ -78,6 +85,7 @@ export type Route =
   | { kind: "native" }
   | { kind: "sim" }
   | { kind: "write" }
+  | { kind: "secret" }
   | { kind: "mcp"; mcpId: string; readOnly: boolean; label: string };
 
 export interface Toolset {

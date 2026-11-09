@@ -1,4 +1,4 @@
-import type { Action, Category, Collection, Mcp } from "./types";
+import type { Action, Category, Collection, InputField, Mcp } from "./types";
 
 export const categories: Category[] = [
   { id: "computador", name: "Computador" },
@@ -117,9 +117,9 @@ export const mcps: Mcp[] = [
     name: "Breach Check",
     publisher: "Doable",
     verified: true,
-    description: "Verifica se um e-mail aparece em vazamentos conhecidos, sem enviar senhas.",
+    description: "Confere se uma senha aparece em vazamentos conhecidos sem ela sair do computador, e se um e-mail aparece em vazamentos.",
     install: { kind: "remoto", target: "https://mcp.doable.app/breach-check" },
-    tools: ["breach_lookup"],
+    tools: ["password_check", "breach_lookup"],
   },
   {
     id: "cloud-drive",
@@ -182,6 +182,16 @@ export const mcps: Mcp[] = [
     tools: ["calendar_create", "calendar_list"],
   },
 ];
+
+/** A caixa de senha, usada pelo roteiro simulado e pela ferramenta password_check da IA local. */
+export const passwordField: InputField = {
+  kind: "secret",
+  title: "Qual senha você quer conferir?",
+  detail: "Digite a senha aqui. Ela não aparece na conversa e não é enviada para o agente.",
+  label: "Senha",
+  submitLabel: "Conferir com segurança",
+  note: "A senha não sai do seu computador. O Doable calcula um código dela e consulta só os 5 primeiros caracteres no Have I Been Pwned.",
+};
 
 export const actions: Action[] = [
   {
@@ -360,11 +370,41 @@ export const actions: Action[] = [
         { name: "pc_startup", label: "Listando programas que abrem com o Windows" },
         { name: "pc_stability", label: "Conferindo travamentos dos últimos 90 dias" },
       ],
+      visuals: [
+        {
+          type: "meters",
+          title: "Seu computador agora",
+          items: [
+            { label: "Disco C:", percent: 94, caption: "56 GB livres de 930 GB", tone: "danger" },
+            { label: "Memória", percent: 71, caption: "11,4 de 16 GB em uso", tone: "warning" },
+            { label: "Processador", percent: 18, caption: "Ryzen 5 5600, tranquilo", tone: "success" },
+          ],
+        },
+        {
+          type: "list",
+          title: "Abrem junto com o Windows",
+          caption: "11 programas, 4 que você quase não usa",
+          items: [
+            { label: "Spotify", meta: "Aberto há 21 dias", badge: "Quase não usa", tone: "warning" },
+            { label: "Microsoft Teams", meta: "Aberto há 45 dias", badge: "Quase não usa", tone: "warning" },
+            { label: "Steam", meta: "Aberto há 12 dias", badge: "Quase não usa", tone: "warning" },
+            { label: "Epic Games", meta: "Aberto há 60 dias", badge: "Quase não usa", tone: "warning" },
+            { label: "OneDrive", meta: "Sincroniza seus arquivos", badge: "Manter", tone: "success" },
+          ],
+        },
+        { type: "verdict", tone: "success", title: "Nenhuma tela azul em 90 dias", detail: "O Windows não travou nem desligou sozinho. O sistema está estável." },
+      ],
       explanation:
         "Achei três coisas. O disco C: está com 6% livre, o que deixa tudo mais lento. Onze programas abrem junto com o Windows, e quatro deles você quase não usa. Não houve tela azul nos últimos 90 dias, então o sistema está estável.",
       approval: {
         title: "Desativar 4 programas na inicialização",
-        detail: "Spotify, Teams, Steam e Epic Games deixam de abrir sozinhos. Você ainda pode abri-los quando quiser, e dá para desfazer.",
+        detail: "Eles deixam de abrir sozinhos. Você ainda pode abri-los quando quiser, e dá para desfazer.",
+        items: [
+          { label: "Spotify", meta: "Música" },
+          { label: "Microsoft Teams", meta: "Reuniões" },
+          { label: "Steam", meta: "Jogos" },
+          { label: "Epic Games", meta: "Jogos" },
+        ],
         doneText: "Pronto. Os quatro programas não vão mais abrir com o Windows. A próxima inicialização deve ficar mais rápida.",
         deniedText: "Tudo bem, não mudei nada. Se quiser, posso só liberar espaço no disco.",
       },
@@ -404,11 +444,30 @@ export const actions: Action[] = [
         { name: "files_scan", label: "Medindo o disco C:" },
         { name: "pc_overview", label: "Separando caches e temporários" },
       ],
+      visuals: [
+        {
+          type: "breakdown",
+          title: "Disco C:",
+          caption: "930 GB no total, só 6% livre",
+          unit: "GB",
+          segments: [
+            { label: "Windows e programas", value: 412, tone: "neutral" },
+            { label: "Seus arquivos", value: 424, tone: "accent" },
+            { label: "Dá para limpar", value: 38, tone: "success" },
+            { label: "Livre", value: 56, tone: "free" },
+          ],
+        },
+      ],
       explanation:
         "Dá para liberar 38 GB sem tocar em nada seu: 21 GB de caches de navegador e jogos, 12 GB de arquivos temporários do Windows e 5 GB de instaladores antigos na pasta Downloads.",
       approval: {
         title: "Limpar 38 GB",
         detail: "Caches e temporários são recriados quando precisar. Os instaladores vão para a Lixeira.",
+        items: [
+          { label: "Caches de navegador e jogos", meta: "21 GB" },
+          { label: "Temporários do Windows", meta: "12 GB" },
+          { label: "Instaladores antigos em Downloads", meta: "5 GB, vão para a Lixeira" },
+        ],
         doneText: "Liberei 38,2 GB. O disco C: passou de 6% para 24% livre.",
         deniedText: "Certo, não apaguei nada. A lista continua aqui se mudar de ideia.",
       },
@@ -449,6 +508,18 @@ export const actions: Action[] = [
         { name: "net_ping", label: "Testando o roteador e a internet" },
         { name: "net_dns", label: "Medindo o DNS" },
         { name: "net_speedtest", label: "Medindo a velocidade" },
+      ],
+      visuals: [
+        {
+          type: "list",
+          title: "Do seu PC até a internet",
+          items: [
+            { label: "Wi-Fi até o roteador", meta: "Sinal 34%, perde 9% dos pacotes", badge: "Fraco", tone: "danger" },
+            { label: "Roteador até a operadora", meta: "12 ms", badge: "Normal", tone: "success" },
+            { label: "DNS", meta: "18 ms para achar os sites", badge: "Normal", tone: "success" },
+            { label: "Velocidade", meta: "286 Mb/s para baixar, 41 Mb/s para enviar", badge: "Boa", tone: "success" },
+          ],
+        },
       ],
       explanation:
         "O problema não é a operadora. A conexão até o roteador perde 9% dos pacotes porque o sinal do Wi-Fi está fraco (34%). Do roteador para a internet está tudo normal: 286 Mb/s de download e 12 ms de latência.",
@@ -610,9 +681,30 @@ export const actions: Action[] = [
     access: ["Apenas o texto que você colar", "Os links da mensagem, conferidos sem abrir"],
     tags: ["golpe", "fraude", "mensagem", "whatsapp", "pix", "link", "phishing"],
     sim: {
+      input: {
+        kind: "message",
+        title: "Cole a mensagem suspeita",
+        detail: "Do WhatsApp, SMS ou e-mail. Os links são conferidos sem abrir.",
+        label: "Mensagem",
+        placeholder: "Ex.: Seu PIX de R$ 1.290,00 foi bloqueado. Regularize em até 2 horas em bancoseguro-app.com",
+        submitLabel: "Conferir mensagem",
+        note: "Só o texto que você colar é analisado.",
+      },
       tools: [
         { name: "scam_signals", label: "Procurando sinais de golpe" },
         { name: "link_reputation", label: "Conferindo o link sem abrir" },
+      ],
+      visuals: [
+        { type: "verdict", tone: "danger", title: "Risco alto de golpe", detail: "Pede PIX com urgência, finge ser o seu banco e o link leva para um site criado há 3 dias." },
+        {
+          type: "list",
+          title: "Sinais encontrados",
+          items: [
+            { label: "Pede um PIX com prazo curto", badge: "Urgência", tone: "danger" },
+            { label: "Diz ser do seu banco, sem o seu nome", badge: "Remetente falso", tone: "danger" },
+            { label: "bancoseguro-app.com, criado há 3 dias", badge: "Link falso", tone: "danger" },
+          ],
+        },
       ],
       explanation:
         "Risco alto. A mensagem pede um PIX com urgência, diz ser do seu banco, mas o link leva para um domínio criado há 3 dias que imita o nome do banco. Não clique e não responda. Se tiver dúvida, ligue para o número que está no verso do seu cartão.",
@@ -629,8 +721,9 @@ export const actions: Action[] = [
   {
     id: "senha-vazada",
     name: "Ver se minhas senhas vazaram",
-    summary: "Confira se seu e-mail aparece em vazamentos conhecidos.",
-    description: "O agente consulta bases de vazamentos públicos usando só o seu e-mail. Nenhuma senha é enviada. Se aparecer algo, ele diz quais serviços e o que trocar primeiro.",
+    summary: "Confira se uma senha aparece em vazamentos, sem ela sair do seu PC.",
+    description:
+      "Você digita a senha numa caixa protegida do Doable. Ela não vai para o agente nem para a internet: o Doable calcula um código dela e consulta só os 5 primeiros caracteres na base do Have I Been Pwned. Se a senha aparecer, o agente explica o que trocar primeiro.",
     category: "seguranca",
     icon: "key-round",
     publisher: "Doable",
@@ -638,19 +731,17 @@ export const actions: Action[] = [
     installs: 19870,
     rating: 4.7,
     mcps: ["breach-check"],
-    steps: ["Peça meu e-mail.", "Use breach_lookup. Nunca peça senhas.", "Liste os vazamentos e o que trocar primeiro."],
-    access: ["Apenas o e-mail que você informar"],
+    steps: [
+      "Use password_check: o Doable pede a senha numa caixa protegida e devolve só quantas vezes ela apareceu. Nunca peça a senha no chat.",
+      "Explique o resultado e o que fazer, em poucas frases.",
+    ],
+    access: ["A senha fica só no seu computador", "Só os 5 primeiros caracteres de um código da senha são consultados"],
     tags: ["senha", "vazamento", "conta", "hack", "segurança"],
     sim: {
-      tools: [{ name: "breach_lookup", label: "Consultando vazamentos conhecidos" }],
-      explanation: "Seu e-mail aparece em 2 vazamentos: um site de jogos (2023) e uma loja online (2025). Troque primeiro a senha da loja, que inclui dados de cartão, e não reutilize essas senhas em nenhum outro lugar.",
-      result: {
-        title: "Vazamentos",
-        items: [
-          { label: "Vazamentos encontrados", value: "2", tone: "warning" },
-          { label: "Mais recente", value: "2025", tone: "warning" },
-        ],
-      },
+      input: passwordField,
+      tools: [],
+      explanation: "",
+      result: { title: "Resultado", items: [] },
     },
   },
   {

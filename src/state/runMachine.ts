@@ -4,7 +4,7 @@ import type { ChatMessage, RunMessage, RunStatus } from "./types";
  * O ciclo de vida de uma execução, num lugar só. Ninguém escreve `status` direto: o reducer aplica um evento e
  * esta tabela diz para onde ele leva. Evento que não está na tabela para o estado atual é ignorado.
  *
- *   running --askApproval--> waiting --resolveApproval--> running
+ *   running --askApproval--> waiting --resolveApproval--> running   (também um pedido de senha ou de texto)
  *   running --finish--> done        running|waiting --fail--> failed
  *   running|waiting --cancel--> cancelled      running|waiting --interrupt--> interrupted (app fechado)
  *   done|failed|cancelled|interrupted --resume--> running   (mensagem de acompanhamento, depois do gate)
@@ -41,6 +41,7 @@ export function closeOpenMessages(messages: RunMessage[], stepOutcome: "done" | 
     if (m.kind === "thinking" && m.status === "running") return { ...m, status: "done" };
     if (m.kind === "agent" && m.streaming) return { ...m, streaming: false };
     if (m.kind === "approval" && m.status === "pending") return { ...m, status: "denied" };
+    if (m.kind === "input" && m.status === "pending") return { ...m, status: "cancelled" };
     return m;
   });
 }

@@ -1,5 +1,6 @@
 import { localRuntimes } from "@/data/local";
 import { canResume, closeOpenMessages, nextStatus, sealHistory, type RunEvent } from "./runMachine";
+import type { Tone } from "@/data/types";
 import type { AppState, Connection, CustomCategory, LocalConfig, Run, RunMessage, Settings, SimEvent } from "./types";
 
 export const STORAGE_KEY = "doable:v2";
@@ -66,6 +67,8 @@ export type StoreAction =
   | { type: "startRun"; run: Run }
   | { type: "advance"; runId: string }
   | { type: "resolveApproval"; runId: string; approved: boolean }
+  /** Responde o pedido aberto. `extra` entra antes do resto do roteiro (o resultado de uma conferência de senha). */
+  | { type: "resolveInput"; runId: string; cancelled?: boolean; shown?: string; outcome?: { tone: Tone; text: string }; extra?: SimEvent[] }
   | { type: "cancelRun"; runId: string }
   | { type: "followUp"; runId: string; message: RunMessage; queue: SimEvent[] }
   | { type: "runAppend"; runId: string; message: RunMessage }
@@ -122,6 +125,9 @@ function advance(state: AppState, runId: string): AppState {
       break;
     case "approval":
       updated = { ...applyEvent(updated, "askApproval"), messages: [...run.messages, event.message], pending: { onApprove: event.onApprove, onDeny: event.onDeny } };
+      break;
+    case "input":
+      updated = { ...applyEvent(updated, "askApproval"), messages: [...run.messages, event.message], pending: { onApprove: event.onSubmit, onDeny: event.onCancel } };
       break;
     case "finish":
       updated = applyEvent(updated, "finish");
@@ -196,6 +202,17 @@ export function reducer(state: AppState, action: StoreAction): AppState {
         // A execução ao vivo recebe a resposta pelo runner; a simulada segue pelo ramo guardado.
         if (run.engine === "local" || !run.pending) return { ...resumed, messages };
         const branch = action.approved ? run.pending.onApprove : run.pending.onDeny;
+        return { ...resumed, messages, pending: undefined, queue: [...branch, ...run.queue] };
+      });
+    case "resolveInput":
+      return updateRun(state, action.runId, run => {
+        const resumed = applyEvent(run, "resolveApproval");
+        if (resumed === run) return run;
+        const messages = run.messages.map(m =>
+          m.kind === "input" && m.status === "pending" ? { ...m, status: action.cancelled ? ("cancelled" as const) : ("done" as const), shown: action.shown, outcome: action.outcome } : m,
+        );
+        if (run.engine === "local" || !run.pending) return { ...resumed, messages };
+        const branch = action.cancelled ? run.pending.onDeny : [...(action.extra ?? []), ...run.pending.onApprove];
         return { ...resumed, messages, pending: undefined, queue: [...branch, ...run.queue] };
       });
     case "cancelRun":
