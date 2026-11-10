@@ -100,5 +100,7 @@ jobs:
           releaseDraft: false
           owner: ${{ github.repository_owner }}
           repo: ${{ vars.RELEASES_REPO || github.event.repository.name }}
+          # No repositório público o commit deste código não existe: a tag nasce do branch padrão de lá.
+          releaseCommitish: ${{ vars.RELEASES_REPO != '' && 'main' || github.sha }}
           uploadUpdaterJson: true
           uploadWorkflowArtifacts: true
