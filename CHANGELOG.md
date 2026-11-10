@@ -1,6 +1,6 @@
 # Changelog
 
-## Não lançado
+## 0.2.0
 
 - 18 ações novas com MCPs de verdade:
   - Na internet: Pesquisar na internet, Conferir se uma notícia é verdadeira, Notícias sobre um assunto, Resumir um vídeo do YouTube, Vale a pena comprar?, Esta loja é confiável?, Apareceu um erro, e agora?, O que cozinhar com o que tenho e Montar um roteiro de passeio.
@@ -12,6 +12,15 @@
 - A conversa mostra o que o agente está fazendo em português ("Pesquisando na internet") no lugar do nome técnico da ferramenta.
 - Documentos e Área de Trabalho são encontrados mesmo quando ficam dentro do OneDrive.
 - Três coleções novas: Internet sem medo, Windows em ordem e Para o dia a dia.
+- O Doable confere o Node.js antes de rodar um MCP. Se ele falta ou é mais antigo do que o MCP pede, a conversa diz qual versão instalar. "Organizar meus Downloads" e "Encontrar um arquivo perdido" pedem o Node.js 24 ou mais novo.
+- A faxina do disco e as outras ações do agenticdisk mostram blocos visuais: o que dá para liberar, o que ocupa o disco e o que a prévia vai mudar.
+- As respostas formatam blocos de código, tabelas, citações e separadores, sem crases soltas na tela.
+- A conversa fica centralizada e mostra menos detalhe técnico: sem contagem de voltas, tokens ou nomes de ferramentas.
+- Mais blocos: telas azuis por mês, serviços que falham ao ligar, antivírus, driver de vídeo desatualizado, privacidade, apps que vieram com o Windows, o que abre com o Windows, "posso apagar esta pasta?" e o histórico de mudanças. Os nomes que o agenticdisk manda em inglês aparecem em português.
+- O marketplace mostra primeiro o que mexe no seu computador, depois internet e dia a dia, e por último as ações em demonstração. Saíram as notas e contagens de instalação.
+- Previsão do tempo em bloco: um dia por linha, com o tempo, a chuva e a faixa de temperatura da semana.
+- Resultados da busca no DuckDuckGo em lista, com o site de cada um. Quando o DuckDuckGo recusa a busca, a conversa avisa em vez de tentar de novo várias vezes.
+- A IA local não fica mais presa repetindo a mesma leitura até o limite de voltas: o Doable devolve o resultado anterior e pede a resposta.
 
 ## 0.1.1
 

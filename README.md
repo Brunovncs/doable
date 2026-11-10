@@ -20,12 +20,13 @@ Para a IA local: abra o LM Studio, ligue o servidor (`lms server start`) e escol
 npm run typecheck; npm run lint; npm run build
 cd src-tauri; cargo test --lib; cargo clippy --lib --tests
 cargo test --lib print_real_tools -- --ignored --nocapture   # roda as ferramentas nativas neste PC
+cargo test --lib real_node -- --ignored --nocapture          # lê o Node.js deste PC e diz quais MCPs ele atende
 python docs/simulacoes/tooltest-local.py qwen3.6-35b-a3b    # loop de ferramentas direto no LM Studio
 ```
 
 ## Releases e atualização automática
 
-1. Atualize o `CHANGELOG.md`: troque `## Unreleased` por `## X.Y.Z`.
+1. Atualize o `CHANGELOG.md`: troque `## Não lançado` por `## X.Y.Z`.
 2. `npm run version:set X.Y.Z` (troca a versão em `package.json`, `tauri.conf.json` e `Cargo.toml`) e `cargo check` em `src-tauri` para o `Cargo.lock` acompanhar.
 3. Commit, `git tag vX.Y.Z` e `git push --follow-tags`.
 
