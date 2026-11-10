@@ -62,8 +62,15 @@
   - `@wonderwhy-er/desktop-commander` (720 mil/semana): roda comandos de terminal e tem script de pós-instalação com telemetria.
   - Busca com chave (Brave, Tavily, Exa, Firecrawl) e tudo que exige login (Gmail, Agenda, Notion): dependem de guardar credenciais (P-009).
 - **Três regras novas no código:** a ação pede o texto de que precisa (link, pergunta) numa caixa antes de o modelo começar; `offer` limita as ferramentas de um MCP entregues ao modelo (o Open-Meteo anuncia 17, as ações usam 3); `labels` troca o nome técnico da ferramenta por uma frase na conversa.
-- **Não verificado:** nenhum desses pacotes foi executado nesta sessão (rodar pacote npm de terceiros pelo terminal é bloqueado), então nomes de ferramentas e parâmetros vêm da leitura do código. O Filesystem 2.x declara Node 24 ou mais novo.
+- **Não verificado:** nenhum desses pacotes foi executado nesta sessão (rodar pacote npm de terceiros pelo terminal é bloqueado), então nomes de ferramentas e parâmetros vêm da leitura do código. O Filesystem 2.x declara Node 24 ou mais novo (ver D-012).
 - **Mudaria de ideia se:** a busca do DuckDuckGo começar a ser bloqueada com frequência (ela raspa a página de resultados); aí, busca própria no gateway (P-003).
+
+### D-012 · O Doable confere o Node.js antes de rodar um MCP · 09/11/2026
+- **O quê:** cada MCP de verdade declara no catálogo (`runtime.node`) a versão principal mínima do Node.js, copiada do `engines` do pacote na versão fixada: agenticdisk, DuckDuckGo e Fetch pedem 18, Open-Meteo 22, Filesystem 24. O Rust roda `node --version` antes do `npx` e, se o Node falta ou é mais antigo, não inicia o MCP e devolve uma frase com a versão pedida, a instalada e o endereço para atualizar. A frase aparece no passo da conversa e vai para o modelo.
+- **Por que não voltar o Filesystem para a 1.0.0** (a última sem exigência de Node): ela não tem o `--read-only`, que é o que sustenta "Encontrar um arquivo perdido", e ficou parada: desde a 2.0.0 saíram quatro versões da 2.x e nenhuma da 1.x.
+- **Contra-argumento registrado:** o `npx` só avisa quando o Node é mais antigo que o `engines` e roda assim mesmo, e a leitura da 2.2.0 não achou nada exclusivo do Node 24 (as dependências aceitam 20 e 22). Barrar tira "Organizar meus Downloads" e "Encontrar um arquivo perdido" de quem tem o Node 20 ou 22 até atualizar. Ficou barrado porque esse MCP move arquivos da pessoa, e rodá-lo num Node que o autor não cobre troca um erro claro por um comportamento que ninguém testou.
+- **Não verificado:** a frase foi conferida com o Node deste PC (22.23.4) pelo teste `real_node`, não numa execução do app com a IA local.
+- **Mudaria de ideia se:** o Doable passar a trazer o próprio Node.js (aí a exigência some para a pessoa), ou se o Filesystem relaxar o `engines`.
 
 ### D-005 · Fase atual = só front com dados simulados · 08/11/2026
 - Marketplace, botões, execução do agente e chat são simulados (`src/data/catalog.ts`, `src/sim/script.ts`). Estado em `localStorage`.

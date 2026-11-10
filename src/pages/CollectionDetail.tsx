@@ -4,7 +4,6 @@ import { ShareCollectionButton } from "@/components/ShareCollection";
 import { Button } from "@/components/arc/button/button";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { actionById, collectionById } from "@/data/catalog";
-import { formatInstalls } from "@/lib/format";
 import { href, navigate } from "@/lib/router";
 import { useStore } from "@/state/context";
 import page from "./page.module.css";
@@ -42,7 +41,7 @@ export function CollectionDetail({ id }: { id: string }) {
             <h1 className={page.title}>{collection.name}</h1>
             <p className={page.lead}>{collection.description}</p>
             <p className={page.sectionHint}>
-              por {collection.author} · {formatInstalls(collection.installs)}
+              por {collection.author} · {collection.actionIds.length} ações
             </p>
           </div>
           <div className={page.rowActions}>

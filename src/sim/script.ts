@@ -29,7 +29,7 @@ export function actionScript(action: Action, installedMcps: string[], mode: Exec
     queue.push(msg(700, { id: uid("agent"), kind: "agent", text: `Para isso preciso do ${names}. ${missing.length === 1 ? "Vou instalar" : "Vou instalar os dois"} agora.` }));
     for (const mcp of missing) {
       const install = [
-        ...step(external ? `Instalando o MCP ${mcp.name}` : `Preparando ${mcp.name}${mcp.verified ? " (verificado pela Doable)" : ""}`, installLine(mcp), 1600),
+        ...step(external ? `Instalando o MCP ${mcp.name}` : `Preparando ${mcp.name}${mcp.verified ? " (verificado pelo Doable)" : ""}`, installLine(mcp), 1600),
         { type: "mcpInstalled", delay: 0, mcpId: mcp.id } satisfies SimEvent,
       ];
       if (external || mcp.verified) {
@@ -43,7 +43,7 @@ export function actionScript(action: Action, installedMcps: string[], mode: Exec
           id: uid("approval"),
           kind: "approval",
           title: `Instalar ${mcp.name}, um MCP da comunidade?`,
-          detail: `A Doable não revisou este código. Ele roda no seu computador com as permissões desta ação (${installLine(mcp)}).`,
+          detail: `O Doable não revisou este código. Ele roda no seu computador com as permissões desta ação (${installLine(mcp)}).`,
           status: "pending",
         },
         onApprove: install,

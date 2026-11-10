@@ -119,7 +119,7 @@ export interface McpCallResult {
   isError?: boolean;
 }
 
-export const mcpStart = (spec: { id: string; package: string; args?: string[]; env?: Record<string, string> }) => invoke<McpStart>("mcp_start", { spec });
+export const mcpStart = (spec: { id: string; package: string; node: number; args?: string[]; env?: Record<string, string> }) => invoke<McpStart>("mcp_start", { spec });
 
 export const mcpCall = (id: string, name: string, args: Record<string, unknown>) => invoke<McpCallResult>("mcp_call", { id, name, arguments: args });
 

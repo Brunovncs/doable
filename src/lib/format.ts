@@ -1,9 +1,4 @@
-const compact = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
-const rating = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const relative = new Intl.RelativeTimeFormat("pt-BR", { numeric: "auto" });
-
-export const formatInstalls = (n: number) => `${compact.format(n)} instalações`;
-export const formatRating = (n: number) => rating.format(n);
 
 /** Valores pequenos (frações de centavo) ganham mais casas decimais. */
 export function formatUsd(n: number): string {

@@ -34,7 +34,9 @@ export function Settings() {
       </header>
 
       <section className={page.section} aria-labelledby="exec">
-        <TitleWithInfo id="exec" className={page.sectionTitle} title="Como as ações rodam" info="Cada botão do Doable é um prompt. Aqui você escolhe quem executa e quem paga." />
+        <h2 id="exec" className={page.sectionTitle}>
+          Como as ações rodam
+        </h2>
         <UsageCard showLinks />
       </section>
 

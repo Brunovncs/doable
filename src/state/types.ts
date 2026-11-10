@@ -11,6 +11,8 @@ export interface ToolTrace {
   /** De onde veio o resultado: lido de verdade neste PC, simulado, ou ferramenta interna do Doable. */
   source: "native" | "sim" | "doable" | "mcp";
   ms?: number;
+  /** Blocos montados do resultado inteiro de um MCP, antes do corte do que vai para o modelo. */
+  visuals?: Visual[];
 }
 
 export type RunMessage =

@@ -26,10 +26,12 @@ export function RunPage({ id }: { id: string }) {
     if (count > 1) end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
   }, [count, run?.status]);
 
-  // Durante o streaming, acompanha o texto só se a pessoa já estiver perto do fim da página.
+  // Durante o streaming, acompanha o texto só se a pessoa já estiver perto do fim. Quem rola é o <main>, não a janela.
   useEffect(() => {
     if (!lastText) return;
-    const nearBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 240;
+    const scroller = end.current?.closest("main");
+    if (!scroller) return;
+    const nearBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 240;
     if (nearBottom) end.current?.scrollIntoView({ block: "end" });
   }, [lastText]);
 
@@ -62,11 +64,8 @@ export function RunPage({ id }: { id: string }) {
             <h1 className={styles.title}>{run.title}</h1>
             <div className={styles.meta}>
               <RunStatusBadge status={run.status} />
-              <span>{run.via}</span>
-              <span aria-hidden="true">·</span>
-              <span>{run.costNote}</span>
+              <span>{metaLine(run.engine, run.via, run.costNote, run.stats).join(" · ")}</span>
             </div>
-            {run.stats && <StatsLine stats={run.stats} />}
           </div>
           <div className={page.rowActions}>
             {active ? (
@@ -92,7 +91,7 @@ export function RunPage({ id }: { id: string }) {
       <Transcript run={run} />
 
       <div ref={end} className={styles.status} aria-live="polite">
-        {run.status === "running" && <TextShimmer>{live ? "O modelo está trabalhando no seu computador" : "O agente está trabalhando"}</TextShimmer>}
+        {run.status === "running" && <TextShimmer>Trabalhando</TextShimmer>}
         {run.status === "waiting" && (
           <span className={styles.waiting}>{run.wait?.kind === "input" ? "Aguardando você preencher" : "Aguardando sua confirmação"}</span>
         )}
@@ -102,7 +101,7 @@ export function RunPage({ id }: { id: string }) {
 
       <div className={styles.composer}>
         <ChatComposer
-          placeholder={active ? "Aguarde o agente terminar" : run.status === "blocked" ? "Esta execução não começou" : "Pergunte ou peça mais alguma coisa"}
+          placeholder={active ? "Aguarde o agente terminar" : run.status === "blocked" ? "Esta execução não começou" : "Peça mais alguma coisa"}
           allowAttachments={false}
           disabled={active || run.status === "blocked"}
           labels={{ send: "Enviar" }}
@@ -111,25 +110,17 @@ export function RunPage({ id }: { id: string }) {
             if (text) sendFollowUp(run.id, text);
           }}
         />
-        <p className={styles.disclaimer}>
-          {live
-            ? "IA local: o modelo roda no seu computador. Ferramentas marcadas como simuladas usam dados de demonstração. Nada muda no seu computador sem você permitir."
-            : "Demonstração: as respostas do agente são simuladas."}
-        </p>
+        <p className={styles.disclaimer}>{live ? "A IA pode cometer erros. Confira o que for importante." : "Demonstração: as respostas são simuladas."}</p>
       </div>
     </div>
   );
 }
 
-function StatsLine({ stats }: { stats: RunStats }) {
-  const tps = stats.generationMs > 0 ? stats.completionTokens / (stats.generationMs / 1000) : 0;
-  const parts = [
-    stats.model,
-    `${stats.turns} ${stats.turns === 1 ? "volta" : "voltas"}`,
-    `${(stats.promptTokens + stats.completionTokens).toLocaleString("pt-BR")} tokens`,
-    tps ? `${tps.toLocaleString("pt-BR", { maximumFractionDigits: 0 })} tokens/s` : null,
-    stats.reasoningTokens ? `${stats.reasoningTokens.toLocaleString("pt-BR")} de raciocínio` : null,
-    `${(stats.elapsedMs / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s`,
-  ].filter(Boolean);
-  return <p className={styles.stats}>{parts.join(" · ")}</p>;
+/** Quem executou e quanto levou, sem repetir o modo: na IA local basta o modelo. Execuções antigas guardavam "IA local · modelo". */
+function metaLine(engine: string, via: string, costNote: string, stats?: RunStats): string[] {
+  if (engine !== "local") return [via, costNote].filter(Boolean);
+  const model = stats?.model ?? via.replace(/^IA local\s*·\s*/, "");
+  const seconds = stats ? Math.round(stats.elapsedMs / 1000) : 0;
+  const time = seconds >= 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : seconds ? `${seconds} s` : "";
+  return [model, time].filter(p => p && p !== "IA local");
 }

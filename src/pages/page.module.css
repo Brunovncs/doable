@@ -3,6 +3,13 @@
   gap: var(--space-10);
 }
 
+/* Páginas de formulário: uma coluna centrada, sem sobrar faixa vazia de um lado. */
+.narrow {
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
+}
+
 .header {
   display: grid;
   gap: var(--space-2);

@@ -28,10 +28,10 @@ export function startMcp(mcp: Mcp): Promise<McpStart> {
   if (current?.status === "starting") return current.start;
   if (!mcp.runtime) return Promise.reject(new Error(`O ${mcp.name} ainda não tem uma versão de verdade.`));
 
-  const { package: pkg, args, env } = mcp.runtime;
+  const { package: pkg, node, args, env } = mcp.runtime;
   const session: Session = {
     status: "starting",
-    start: mcpStart({ id: mcp.id, package: pkg, args, env }).then(
+    start: mcpStart({ id: mcp.id, package: pkg, node, args, env }).then(
       info => {
         // Removido enquanto iniciava: o processo que acabou de subir não pode ficar rodando sem dono.
         if (sessions.get(mcp.id) !== session) {

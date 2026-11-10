@@ -1,4 +1,4 @@
-import { ArrowLeft, BadgeCheck, Check, Server, Star } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Check, Server } from "lucide-react";
 import { ActionIcon } from "@/components/ActionIcon";
 import { TitleWithInfo } from "@/components/InfoTip";
 import { Alert } from "@/components/arc/alert/alert";
@@ -10,7 +10,6 @@ import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { actionById, categoryById, mcpById } from "@/data/catalog";
 import { buildPrompt, installLine } from "@/data/prompt";
 import type { Mcp } from "@/data/types";
-import { formatInstalls, formatRating } from "@/lib/format";
 import { href, navigate } from "@/lib/router";
 import { useCommands } from "@/state/commands";
 import { useStore } from "@/state/context";
@@ -57,13 +56,6 @@ export function ActionDetail({ id }: { id: string }) {
                 {action.verified && <BadgeCheck size={15} strokeWidth={1.75} className={styles.verified} aria-label="Verificado" />}
               </span>
               <span aria-hidden="true">·</span>
-              <span className={styles.rating}>
-                <Star size={14} strokeWidth={1.75} aria-hidden="true" />
-                {formatRating(action.rating)}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>{formatInstalls(action.installs)}</span>
-              <span aria-hidden="true">·</span>
               <span>{categoryById.get(action.category)?.name}</span>
             </p>
           </div>
@@ -94,7 +86,7 @@ export function ActionDetail({ id }: { id: string }) {
 
       {unverified.length > 0 && (
         <Alert tone="warning" title="Esta ação usa MCPs da comunidade">
-          O agente vai instalar {unverified.map(m => m.name).join(" e ")}, que a Doable não revisou. Confira o comando de instalação abaixo antes de executar.
+          O agente vai instalar {unverified.map(m => m.name).join(" e ")}, que o Doable não revisou. Confira o comando de instalação abaixo antes de executar.
         </Alert>
       )}
 

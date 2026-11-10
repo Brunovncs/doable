@@ -66,7 +66,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
             <span className={styles.dot} aria-hidden="true" />
             <span className={styles.agentText}>
               <span className={styles.agentName}>{shortVia(state.connection)}</span>
-              <span className={styles.agentStatus}>{usageSummary(state.connection)}</span>
+              {usageSummary(state.connection) && <span className={styles.agentStatus}>{usageSummary(state.connection)}</span>}
             </span>
           </a>
           <ThemeSwitch

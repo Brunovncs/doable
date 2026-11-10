@@ -1,5 +1,7 @@
 .narrow {
+  width: 100%;
   max-width: 760px;
+  margin-inline: auto;
 }
 
 .field {

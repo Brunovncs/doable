@@ -1,6 +1,5 @@
 import { ChevronRight } from "lucide-react";
 import { ActionIcon } from "@/components/ActionIcon";
-import { TitleWithInfo } from "@/components/InfoTip";
 import { RunStatusBadge } from "@/components/RunStatusBadge";
 import { Button } from "@/components/arc/button/button";
 import { ConfirmMorph } from "@/components/arc/confirm-morph/confirm-morph";
@@ -21,7 +20,7 @@ export function History() {
   return (
     <div className={page.stack}>
       <header className={page.headerRow}>
-        <TitleWithInfo as="h1" className={page.title} title="Histórico" info="Tudo o que o agente fez a seu pedido: o prompt enviado, cada passo e o que você permitiu." />
+        <h1 className={page.title}>Histórico</h1>
         {finished && (
           <ConfirmMorph
             label="Limpar histórico"
@@ -38,17 +37,12 @@ export function History() {
         <div className={page.group}>
           {state.runs.map(run => {
             const action = run.actionId ? actionById.get(run.actionId) : undefined;
-            const approvals = run.messages.filter(m => m.kind === "approval");
             return (
               <a key={run.id} className={`${page.row} ${styles.row}`} href={href({ name: "run", id: run.id })}>
                 <ActionIcon name={action?.icon ?? "chat"} className={page.rowIcon} />
                 <span className={page.rowMain}>
                   <span className={page.rowTitle}>{run.title}</span>
-                  <span className={page.rowDetail}>
-                    {formatWhen(run.startedAt, now)}
-                    {action ? "" : " · pedido livre"}
-                    {approvals.length ? ` · ${approvals.length} ${approvals.length === 1 ? "confirmação" : "confirmações"}` : ""}
-                  </span>
+                  <span className={page.rowDetail}>{formatWhen(run.startedAt, now)}</span>
                 </span>
                 <RunStatusBadge status={run.status} />
                 <ChevronRight size={16} strokeWidth={1.75} className={page.rowIcon} aria-hidden="true" />

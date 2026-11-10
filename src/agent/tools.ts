@@ -94,6 +94,35 @@ export interface Toolset {
   routes: Map<string, Route>;
 }
 
+const inspectAreas: Record<string, string> = {
+  security: "Examinando a segurança",
+  stability: "Conferindo travamentos e telas azuis",
+  startup: "Vendo o que abre com o Windows",
+  apps: "Vendo os programas instalados",
+  privacy: "Vendo as configurações de privacidade",
+  drivers: "Conferindo os drivers",
+  cleanup: "Procurando o que dá para limpar",
+  system: "Lendo o sistema",
+};
+const planGoals: Record<string, string> = {
+  space: "Montando o plano de limpeza",
+  speed: "Montando o plano de velocidade",
+  privacy: "Montando o plano de privacidade",
+  debloat: "Montando o plano de apps e inicialização",
+  security: "Montando o plano de segurança",
+  stability: "Montando o plano de estabilidade",
+  gaming: "Montando o plano para jogos",
+  all: "Montando o plano completo",
+};
+
+/** Rótulo de um passo do agenticdisk que depende do que foi pedido (a área inspecionada, o objetivo do plano). */
+export function argLabel(name: string, args: unknown): string | undefined {
+  const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
+  if (name === "pc_inspect" && typeof a.area === "string") return inspectAreas[a.area];
+  if (name === "pc_plan" && typeof a.goal === "string") return planGoals[a.goal];
+  return undefined;
+}
+
 export function toolLabel(name: string, route?: Route): string {
   if (name === "mcp_list_installed") return "Conferindo os MCPs instalados";
   if (name === "mcp_install") return "Instalando MCP";

@@ -58,6 +58,8 @@ pub struct McpHub {
 pub struct McpSpec {
     pub id: String,
     pub package: String,
+    /// Versão principal mínima do Node.js, a que o pacote declara em `engines`.
+    pub node: u32,
     #[serde(default)]
     pub args: Vec<String>,
     #[serde(default)]
@@ -145,6 +147,35 @@ pub fn expand(value: &str, folders: &Folders) -> String {
         .replace("{documents}", &path(&folders.documents))
         .replace("{desktop}", &path(&folders.desktop))
         .replace("{home}", &path(&folders.home))
+}
+
+/// A versão principal em "v22.23.4", que é como o `node --version` responde.
+pub fn node_major(version: &str) -> Option<u32> {
+    version.trim().strip_prefix('v')?.split('.').next()?.parse().ok()
+}
+
+/// O que dizer a quem não tem o Node.js que o MCP pede. `None` quando o Node instalado serve.
+///
+/// O npx só avisa e roda assim mesmo. O Doable para antes: um MCP que move arquivos não deve rodar num Node que o
+/// autor do pacote não cobre, e "atualize o Node.js" é um erro que a pessoa consegue resolver.
+pub fn node_problem(installed: Option<&str>, required: u32) -> Option<String> {
+    let need = format!("Este MCP precisa do Node.js {required} ou mais novo");
+    let Some(version) = installed else {
+        return Some(format!("{need}, e não achei o Node.js neste computador. Instale a versão LTS em https://nodejs.org e tente de novo."));
+    };
+    let have = version.trim().trim_start_matches('v');
+    (node_major(version)? < required)
+        .then(|| format!("{need}, e este computador tem o {have}. Atualize para a versão LTS em https://nodejs.org e tente de novo."))
+}
+
+/// O que `node --version` responde neste computador, ou `None` se não há Node.js no PATH.
+async fn installed_node() -> Option<String> {
+    let mut cmd = Command::new("node");
+    cmd.arg("--version").stdin(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000);
+    let out = tokio::time::timeout(Duration::from_secs(15), cmd.output()).await.ok()?.ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
 impl Server {
@@ -424,6 +455,9 @@ pub async fn mcp_start(app: AppHandle, hub: State<'_, McpHub>, spec: McpSpec) ->
     {
         return Ok(running.info.clone());
     }
+    if let Some(problem) = node_problem(installed_node().await.as_deref(), spec.node) {
+        return Err(problem);
+    }
     let started = Instant::now();
     let (_, _, marker) = dirs(&app, &spec.id)?;
     let first_run = !marker.exists();
@@ -494,6 +528,30 @@ mod tests {
         assert!(valid_arg("mcp") && valid_arg("{downloads}") && valid_arg("--port=3000") && valid_arg("--read-only"));
         assert!(!valid_arg("a b") && !valid_arg("x&y") && !valid_arg("\"q\"") && !valid_arg("%PATH%"));
         assert!(!valid_env_key("path") && valid_env_key("AGENTICDISK_HOME") && valid_env_key("DDG_MAX_RESULTS"));
+    }
+
+    #[test]
+    fn node_requirement() {
+        assert_eq!(node_major("v22.23.4\r\n"), Some(22));
+        assert_eq!(node_major("22.23.4"), None);
+        assert!(node_problem(Some("v24.0.0"), 24).is_none() && node_problem(Some("v26.1.0"), 24).is_none());
+        let old = node_problem(Some("v22.23.4"), 24).expect("Node antigo");
+        assert!(old.contains("Node.js 24") && old.contains("tem o 22.23.4"), "{old}");
+        assert!(node_problem(None, 18).expect("sem Node").contains("não achei o Node.js"));
+        // Resposta que não dá para ler não barra ninguém: o npx tenta.
+        assert!(node_problem(Some("esquisito"), 24).is_none());
+    }
+
+    /// Lê o Node.js deste computador: `cargo test --lib real_node -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn real_node() {
+        let version = tauri::async_runtime::block_on(installed_node());
+        println!("node --version: {version:?}");
+        for required in [18, 22, 24] {
+            println!("  pede {required}: {}", node_problem(version.as_deref(), required).unwrap_or_else(|| "serve".into()));
+        }
+        assert!(version.is_some_and(|v| node_major(&v).is_some()));
     }
 
     #[test]

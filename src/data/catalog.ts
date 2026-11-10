@@ -139,7 +139,7 @@ export const mcps: Mcp[] = [
     description: "Diagnóstico e limpeza segura do Windows: disco, inicialização, privacidade, travamentos e segurança. Só muda algo com o seu sim, e dá para desfazer.",
     install: { kind: "npx", target: "agenticdisk@0.1.1 mcp" },
     tools: ["pc_goals", "pc_overview", "pc_plan", "pc_preview", "pc_apply", "pc_undo", "pc_inspect", "pc_disk", "pc_explain", "pc_history"],
-    runtime: { package: "agenticdisk@0.1.1", args: ["mcp"], env: { AGENTICDISK_HOME: "{data}" } },
+    runtime: { package: "agenticdisk@0.1.1", node: 18, args: ["mcp"], env: { AGENTICDISK_HOME: "{data}" } },
     labels: {
       pc_goals: "Vendo o que dá para resolver neste PC",
       pc_overview: "Olhando o computador por cima",
@@ -162,7 +162,7 @@ export const mcps: Mcp[] = [
     description: "Lê e organiza arquivos só dentro da pasta Downloads. Mover, renomear ou criar pastas sempre pede confirmação.",
     install: { kind: "npx", target: "@modelcontextprotocol/server-filesystem@2.2.0 Downloads" },
     tools: ["list_directory", "directory_tree", "get_file_info", "search_files", "move_file", "create_directory"],
-    runtime: { package: "@modelcontextprotocol/server-filesystem@2.2.0", args: ["{downloads}"] },
+    runtime: { package: "@modelcontextprotocol/server-filesystem@2.2.0", node: 24, args: ["{downloads}"] },
   },
   {
     id: "filesystem-leitura",
@@ -175,6 +175,7 @@ export const mcps: Mcp[] = [
     tools: ["list_allowed_directories", "search_files", "list_directory", "get_file_info"],
     runtime: {
       package: "@modelcontextprotocol/server-filesystem@2.2.0",
+      node: 24,
       args: ["--read-only", "{documents}", "{desktop}", "{downloads}"],
       offer: ["list_allowed_directories", "search_files", "list_directory", "get_file_info"],
     },
@@ -196,7 +197,9 @@ export const mcps: Mcp[] = [
     // O limite padrão do servidor é uma busca por segundo, e o modelo às vezes pede duas na mesma volta.
     runtime: {
       package: "@ericthered926/duckduckgo-mcp-server@0.6.0",
-      env: { DDG_MAX_RESULTS: "5", DDG_MAX_SNIPPET_LENGTH: "300", RATE_LIMIT_PER_SECOND: "5", LOG_LEVEL: "error" },
+      node: 18,
+      // JSON em vez do formato compacto: o Doable desenha os resultados e o modelo lê sem ambiguidade.
+      env: { DDG_MAX_RESULTS: "5", DDG_MAX_SNIPPET_LENGTH: "300", DDG_OUTPUT_FORMAT: "json", RATE_LIMIT_PER_SECOND: "5", LOG_LEVEL: "error" },
     },
     readOnly: ["duckduckgo_web_search", "duckduckgo_news_search"],
     labels: { duckduckgo_web_search: "Pesquisando na internet", duckduckgo_news_search: "Procurando notícias" },
@@ -212,6 +215,7 @@ export const mcps: Mcp[] = [
     // Sem o HTML cru e o JSON, que enchem o contexto de um modelo pequeno sem ajudar a ler a página.
     runtime: {
       package: "mcp-fetch-server@1.1.2",
+      node: 18,
       env: { DEFAULT_LIMIT: "10000" },
       offer: ["fetch_readable", "fetch_markdown", "fetch_txt", "fetch_youtube_transcript"],
     },
@@ -232,7 +236,7 @@ export const mcps: Mcp[] = [
     install: { kind: "npx", target: "open-meteo-mcp-server@2.5.6" },
     tools: ["geocoding", "weather_forecast", "air_quality"],
     // O servidor anuncia 17 ferramentas, a maioria um modelo de previsão específico. As ações usam estas três.
-    runtime: { package: "open-meteo-mcp-server@2.5.6", offer: ["geocoding", "weather_forecast", "air_quality"] },
+    runtime: { package: "open-meteo-mcp-server@2.5.6", node: 22, offer: ["geocoding", "weather_forecast", "air_quality"] },
     labels: { geocoding: "Procurando o lugar", weather_forecast: "Consultando a previsão", air_quality: "Consultando a qualidade do ar e o sol" },
   },
   {
@@ -413,7 +417,7 @@ export const actions: Action[] = [
     mcps: ["open-meteo"],
     steps: [
       "Se eu não disse a cidade, pergunte.",
-      'Encontre a cidade com geocoding e consulte com weather_forecast (timezone "auto") a previsão dos próximos 3 dias.',
+      'Encontre a cidade com geocoding e consulte com weather_forecast (timezone "auto", daily com temperature_2m_max, temperature_2m_min, precipitation_probability_max e weather_code) a previsão dos próximos 3 dias.',
       "Responda em até 4 linhas: temperatura, chance de chuva e uma dica.",
     ],
     access: ["Acesso à internet para consultar a previsão", "Só o nome da cidade é enviado"],
@@ -1342,7 +1346,7 @@ export const actions: Action[] = [
     isNew: true,
     mcps: ["open-meteo"],
     steps: [
-      'Ache o destino com geocoding e consulte com weather_forecast (timezone "auto") a temperatura máxima e mínima e a chance de chuva de cada dia da viagem.',
+      'Ache o destino com geocoding e consulte com weather_forecast (timezone "auto", daily com temperature_2m_max, temperature_2m_min, precipitation_probability_max e weather_code) a temperatura máxima e mínima e a chance de chuva de cada dia da viagem.',
       "Se a viagem começa daqui a mais de 16 dias, diga que ainda não existe previsão e não invente. Ofereça repetir a ação mais perto da data.",
       "Resuma o tempo em duas linhas e monte a lista da mala por tipo (roupas, calçados, chuva e frio, sol), com quantidades para o número de dias.",
       "Termine com o que não esquecer por causa do tempo.",
@@ -2073,8 +2077,8 @@ export const actions: Action[] = [
 export const collections: Collection[] = [
   {
     id: "de-verdade",
-    name: "Funciona de verdade",
-    description: "Ações com MCPs públicos que o app desktop instala e roda de verdade com a sua IA local.",
+    name: "Prontas para usar",
+    description: "Do disco cheio à previsão do tempo: ações completas para começar.",
     author: "Doable",
     actionIds: ["faxina-disco", "pc-lento-real", "telas-azuis", "organizar-downloads", "resumir-pagina", "previsao-tempo", "pesquisar-internet", "achar-arquivo", "checkup-seguranca"],
     installs: 1890,
@@ -2141,3 +2145,28 @@ export const actionById = new Map(actions.map(a => [a.id, a]));
 export const mcpById = new Map(mcps.map(m => [m.id, m]));
 export const categoryById = new Map(categories.map(c => [c.id, c]));
 export const collectionById = new Map(collections.map(c => [c.id, c]));
+
+/**
+ * Ordem do marketplace: primeiro o que só o Doable faz no seu computador (disco, Windows, arquivos), depois o que
+ * usa serviços com dados próprios (clima, leitura de páginas), depois a busca genérica na internet e, por último,
+ * as ações que ainda são demonstração. Uma ação fica no nível do MCP mais genérico que ela usa.
+ */
+const mcpTier: Record<string, number> = {
+  agenticdisk: 0,
+  filesystem: 0,
+  "filesystem-leitura": 0,
+  "pc-doctor": 0,
+  "net-probe": 1,
+  "file-scout": 1,
+  "open-meteo": 2,
+  "web-fetch": 2,
+  "web-search": 3,
+};
+const leading = ["analisar-pc", "faxina-disco", "pc-lento-real", "telas-azuis", "checkup-seguranca", "privacidade-windows", "tirar-bloatware", "pc-para-jogos", "posso-apagar", "achar-arquivo", "organizar-downloads"];
+
+export const actionTier = (a: Action) => Math.max(...a.mcps.map(id => mcpTier[id] ?? 4));
+
+export const rankedActions: Action[] = actions
+  .map((a, i) => ({ a, key: actionTier(a) * 1000 + (leading.includes(a.id) ? leading.indexOf(a.id) : 100 + i) }))
+  .sort((x, y) => x.key - y.key)
+  .map(x => x.a);

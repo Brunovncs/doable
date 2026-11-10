@@ -8,7 +8,7 @@ import { ChipGroup } from "@/components/arc/chip-group/chip-group";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { SearchField } from "@/components/arc/search-field/search-field";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
-import { actions, categories, collections, mcps } from "@/data/catalog";
+import { actionTier, categories, collections, mcps, rankedActions } from "@/data/catalog";
 import { installLine } from "@/data/prompt";
 import { navigate } from "@/lib/router";
 import { useStore } from "@/state/context";
@@ -23,6 +23,13 @@ const tabs = [
   { value: "mcps", label: "MCPs" },
 ];
 
+/** Prateleiras do marketplace, na ordem de `rankedActions`: o que mexe no computador primeiro. */
+const shelves = [
+  { id: "no-pc", title: "No seu computador", tiers: [0, 1] },
+  { id: "internet", title: "Internet e dia a dia", tiers: [2, 3] },
+  { id: "mais", title: "Mais ações", tiers: [4] },
+];
+
 const normalize = (text: string) => text.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 export function Marketplace({ tab }: { tab: Tab }) {
@@ -33,15 +40,15 @@ export function Marketplace({ tab }: { tab: Tab }) {
 
   const filteredActions = useMemo(
     () =>
-      actions.filter(a => {
+      rankedActions.filter(a => {
         if (category[0] && a.category !== category[0]) return false;
         return !q || normalize([a.name, a.summary, a.description, ...a.tags].join(" ")).includes(q);
       }),
     [q, category],
   );
-  const featured = useMemo(() => [...actions].sort((a, b) => b.rating - a.rating).slice(0, 3), []);
   const filteredCollections = collections.filter(c => !q || normalize([c.name, c.description, c.author].join(" ")).includes(q));
-  const filteredMcps = mcps.filter(m => !q || normalize([m.name, m.description, m.publisher, ...m.tools].join(" ")).includes(q));
+  // MCPs que o app roda de verdade primeiro; os de demonstração por último.
+  const filteredMcps = mcps.filter(m => !q || normalize([m.name, m.description, m.publisher, ...m.tools].join(" ")).includes(q)).sort((a, b) => Number(!a.runtime) - Number(!b.runtime));
   const browsing = !q && !category[0];
 
   return (
@@ -59,7 +66,8 @@ export function Marketplace({ tab }: { tab: Tab }) {
       <div className={styles.controls}>
         <SegmentedControl label="Ver" options={tabs} value={tab} onValueChange={value => navigate({ name: "marketplace", tab: value as Tab })} />
         <SearchField
-          className={styles.search}
+          wrapperClassName={styles.search}
+          hideLabel
           label="Buscar no marketplace"
           placeholder={tab === "acoes" ? "Buscar ações" : tab === "colecoes" ? "Buscar coleções" : "Buscar MCPs"}
           value={query}
@@ -77,32 +85,39 @@ export function Marketplace({ tab }: { tab: Tab }) {
             multiple={false}
             maxVisible={9}
           />
-          {browsing && (
-            <section className={page.section} aria-labelledby="featured">
-              <h2 id="featured" className={page.sectionTitle}>
-                Mais bem avaliadas
+          {browsing ? (
+            shelves.map(shelf => {
+              const list = rankedActions.filter(a => shelf.tiers.includes(actionTier(a)));
+              if (!list.length) return null;
+              return (
+                <section key={shelf.id} className={page.section} aria-labelledby={shelf.id}>
+                  <h2 id={shelf.id} className={page.sectionTitle}>
+                    {shelf.title}
+                  </h2>
+                  <div className={page.grid}>
+                    {list.map(action => (
+                      <ActionCard key={action.id} action={action} />
+                    ))}
+                  </div>
+                </section>
+              );
+            })
+          ) : (
+            <section className={page.section} aria-labelledby="all">
+              <h2 id="all" className={page.sectionTitle}>
+                {`${filteredActions.length} ${filteredActions.length === 1 ? "resultado" : "resultados"}`}
               </h2>
-              <div className={page.grid}>
-                {featured.map(action => (
-                  <ActionCard key={action.id} action={action} />
-                ))}
-              </div>
+              {filteredActions.length ? (
+                <div className={page.grid}>
+                  {filteredActions.map(action => (
+                    <ActionCard key={action.id} action={action} />
+                  ))}
+                </div>
+              ) : (
+                <EmptyState title="Nenhuma ação encontrada" description="Tente outra palavra ou outra categoria." />
+              )}
             </section>
           )}
-          <section className={page.section} aria-labelledby="all">
-            <h2 id="all" className={page.sectionTitle}>
-              {browsing ? "Todas as ações" : `${filteredActions.length} ${filteredActions.length === 1 ? "resultado" : "resultados"}`}
-            </h2>
-            {filteredActions.length ? (
-              <div className={page.grid}>
-                {filteredActions.map(action => (
-                  <ActionCard key={action.id} action={action} />
-                ))}
-              </div>
-            ) : (
-              <EmptyState title="Nenhuma ação encontrada" description="Tente outra palavra ou outra categoria." />
-            )}
-          </section>
         </>
       )}
 
@@ -128,7 +143,7 @@ export function Marketplace({ tab }: { tab: Tab }) {
           {filteredMcps.length ? (
             <div className={page.group}>
               {filteredMcps.map(mcp => {
-                const usedBy = actions.filter(a => a.mcps.includes(mcp.id)).length;
+                const usedBy = rankedActions.filter(a => a.mcps.includes(mcp.id)).length;
                 const installed = state.installedMcps.includes(mcp.id);
                 return (
                   <div key={mcp.id} className={page.row}>

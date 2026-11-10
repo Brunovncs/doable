@@ -12,7 +12,7 @@ export function Connect() {
   const [mode, setMode] = useState<ExecMode>(state.connection.mode ?? "doable");
 
   return (
-    <div className={page.stack}>
+    <div className={`${page.stack} ${page.narrow}`}>
       <header className={page.header}>
         <TitleWithInfo
           as="h1"

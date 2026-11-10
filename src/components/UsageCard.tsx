@@ -57,7 +57,7 @@ export function UsageCard({ showLinks = false }: { showLinks?: boolean }) {
           text={`${formatUsd(c.openrouter.spent)} de ${formatUsd(c.openrouter.monthlyCap)} · saldo ${formatUsd(c.openrouter.balance)}`}
         />
       )}
-      {(c.mode === "byok" || c.mode === "external" || c.mode === "local") && <p className={styles.detail}>{usageSummary(c)}</p>}
+      {(c.mode === "byok" || c.mode === "external" || c.mode === "local") && usageSummary(c) && <p className={styles.detail}>{usageSummary(c)}</p>}
     </section>
   );
 }

@@ -9,7 +9,7 @@ import { ChatComposer } from "@/components/arc/chat-thread/chat-thread";
 import { ChipGroup } from "@/components/arc/chip-group/chip-group";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { SearchField } from "@/components/arc/search-field/search-field";
-import { actionById, actions, categories } from "@/data/catalog";
+import { actionById, actions, categories, rankedActions } from "@/data/catalog";
 import type { Action } from "@/data/types";
 import { formatWhen, greeting } from "@/lib/format";
 import { useClock } from "@/lib/clock";
@@ -51,10 +51,7 @@ export function Home() {
     });
   }, [enabled, query, filter, state.customCategories]);
 
-  const recommended = actions
-    .filter(a => !state.installed[a.id])
-    .sort((a, b) => b.installs - a.installs)
-    .slice(0, 3);
+  const recommended = rankedActions.filter(a => !state.installed[a.id]).slice(0, 3);
   const recent = state.runs.slice(0, 4);
   const name = state.settings.name.trim();
 
@@ -118,7 +115,7 @@ export function Home() {
           <h2 id="mine" className={page.sectionTitle}>
             Suas ações
           </h2>
-          <SearchField className={styles.search} label="Buscar nas suas ações" placeholder="Buscar nas suas ações" value={query} onValueChange={setQuery} />
+          <SearchField wrapperClassName={styles.search} hideLabel label="Buscar nas suas ações" placeholder="Buscar nas suas ações" value={query} onValueChange={setQuery} />
         </div>
         {filterOptions.length > 1 && <ChipGroup label="Categorias" options={filterOptions} value={filter} onValueChange={setFilter} multiple={false} maxVisible={8} />}
         {visible.length ? (

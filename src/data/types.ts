@@ -30,6 +30,8 @@ export interface Mcp {
    */
   runtime?: {
     package: string;
+    /** Versão principal mínima do Node.js, a que o pacote declara em `engines` na versão fixada. Abaixo dela o Doable não roda o MCP. */
+    node: number;
     args?: string[];
     env?: Record<string, string>;
     /** As únicas ferramentas entregues ao modelo. Sem isto, todas as que o MCP anunciar. */
@@ -57,7 +59,13 @@ export type Visual =
   | { type: "meters"; title: string; items: { label: string; percent: number; caption: string; tone?: Tone }[] }
   | { type: "breakdown"; title: string; caption?: string; unit: string; segments: { label: string; value: number; tone?: Tone | "accent" | "free" }[] }
   | { type: "list"; title: string; caption?: string; items: { label: string; meta?: string; badge?: string; tone?: Tone }[] }
-  | { type: "verdict"; tone: Tone; title: string; detail: string };
+  | { type: "verdict"; tone: Tone; title: string; detail: string }
+  /** Colunas para contagens no tempo (telas azuis por mês) ou comparações curtas. */
+  | { type: "bars"; title: string; caption?: string; items: { label: string; value: number; display?: string; tone?: Tone }[] }
+  /** Previsão por dia: máxima e mínima, chance de chuva e o tempo em uma palavra. */
+  | { type: "forecast"; title: string; caption?: string; days: { label: string; max: number; min: number; rain?: number; rainMm?: number; sky: Sky }[] };
+
+export type Sky = "sun" | "partly" | "cloud" | "fog" | "drizzle" | "rain" | "storm" | "snow";
 
 /**
  * Algo que a ação precisa pedir à pessoa no meio da execução. `secret` é uma senha: fica só na memória da tela,

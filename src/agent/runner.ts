@@ -1,7 +1,8 @@
 import { actionById, mcpById, passwordField } from "@/data/catalog";
 import { localById } from "@/data/local";
 import { buildPrompt, installLine } from "@/data/prompt";
-import type { Action, InputField, Tone } from "@/data/types";
+import type { Action, InputField, Tone, Visual } from "@/data/types";
+import { mcpVisuals, visualsFromTool } from "@/components/blocks/fromTools";
 import { uid } from "@/sim/script";
 import type { MessageEvent } from "@/state/messageMachine";
 import { isActive, sealHistory } from "@/state/runMachine";
@@ -11,13 +12,18 @@ import { cancelChat, chat, errorText, loadModel, mcpCall, nativeTool, probe, typ
 import { exclusive } from "./localRuntime";
 import { mcpInfo, startMcp, syncMcps } from "./mcps";
 import { actionSystem, chatSystem } from "./prompts";
-import { approvalText, offeredTools, simulatedResult, toolLabel, toolsForAction, toolsForChat, type Route, type Toolset } from "./tools";
+import { approvalText, argLabel, offeredTools, simulatedResult, toolLabel, toolsForAction, toolsForChat, type Route, type Toolset } from "./tools";
 
 /** Maior resultado de ferramenta enviado ao modelo. O contexto padrão é de 16 mil tokens. */
 const MAX_TOOL_TEXT = 12_000;
 
 /** Maior texto da caixa de pedido que entra no prompt. */
 const MAX_INPUT_TEXT = 4_000;
+/** MCPs cujos resultados viram quadros na conversa (src/components/blocks). */
+/** Vai junto do resultado que virou quadro na conversa: modelos locais repetiam a lista inteira numa tabela, com ids. */
+const DRAWN_NOTE =
+  "A pessoa já está vendo este resultado em quadros na tela, com os nomes em português, tamanhos e se é seguro. Não repita a lista item por item nem faça tabela dela, e nunca mostre ids como a1 ou a12. Resuma em poucas frases, destaque o que pede decisão e faça as perguntas.";
+const drawnMcps = new Set(["agenticdisk", "pc-doctor", "file-scout", "net-probe"]);
 
 // ---------- Controle de cada execução ----------
 
@@ -126,7 +132,7 @@ function askInput(control: Control, field: InputField): Promise<InputAnswer | nu
 // ---------- Início das conversas ----------
 
 export const actionHistory = (action: Action): ChatMessage[] => [
-  { role: "system", content: actionSystem(action.name) },
+  { role: "system", content: actionSystem(action.name, action.mcps.some(id => drawnMcps.has(id))) },
   { role: "user", content: buildPrompt(action) },
 ];
 
@@ -158,11 +164,12 @@ type ToolCall = ChatOutcome["toolCalls"][number];
  *
  * `textOnly` diz por que a próxima volta vai sem ferramentas, obrigando o modelo a escrever:
  * - "explainFirst": ele pediu uma mudança antes de explicar o que achou, e o pedido foi recusado;
- * - "afterSuggestions": os botões de ações já estão na tela e só falta a frase que os acompanha.
+ * - "afterSuggestions": os botões de ações já estão na tela e só falta a frase que os acompanha;
+ * - "repeated": ele pediu de novo uma leitura idêntica a uma que já tem (modelos locais entram nesse laço).
  */
 type Phase =
   | { name: "preparing" }
-  | { name: "generating"; textOnly?: "explainFirst" | "afterSuggestions" }
+  | { name: "generating"; textOnly?: "explainFirst" | "afterSuggestions" | "repeated" }
   | { name: "executing"; calls: ToolCall[]; content: string; tools: Toolset }
   | { name: "ended"; event: "finish" | "fail" };
 
@@ -184,6 +191,36 @@ const finished: Phase = { name: "ended", event: "finish" };
 const explained = (history: ChatMessage[]) => history.some(m => m.role === "assistant" && m.content.trim().length >= 120);
 
 const needsApproval = (route: Route | undefined) => route?.kind === "write" || (route?.kind === "mcp" && !route.readOnly);
+
+const sameArgs = (text: string) => {
+  try {
+    return JSON.stringify(JSON.parse(text || "{}"));
+  } catch {
+    return text;
+  }
+};
+
+/**
+ * A mesma leitura (nome e argumentos iguais) já foi feita e nada mudou o computador depois dela. No teste com o
+ * Qwen3.6, "Analisar meu PC" chamou pc_overview sete vezes seguidas até estourar o limite de voltas.
+ */
+function alreadyRead(history: ChatMessage[], call: ToolCall, routes: Map<string, Route>): string | null {
+  if (needsApproval(routes.get(call.name))) return null;
+  const args = sameArgs(call.arguments);
+  // O pedido atual é a última mensagem do modelo (seguida das respostas desta mesma volta); a busca começa antes dele.
+  let i = history.length - 1;
+  while (i >= 0 && history[i].role !== "assistant") i--;
+  for (i -= 1; i >= 0; i--) {
+    const m = history[i];
+    const calls = m.role === "assistant" ? (m.tool_calls ?? []) : [];
+    if (calls.some(c => needsApproval(routes.get(c.function.name)))) return null;
+    const same = calls.find(c => c.function.name === call.name && sameArgs(c.function.arguments) === args);
+    if (!same) continue;
+    const answer = history.find(h => h.role === "tool" && h.tool_call_id === same.id);
+    return answer ? answer.content : null;
+  }
+  return null;
+}
 
 /** Roda (ou continua) uma execução com a IA local até o modelo responder sem pedir ferramentas. */
 export async function driveLocalRun(runId: string): Promise<void> {
@@ -311,14 +348,19 @@ async function generate(loop: Loop, phase: Extract<Phase, { name: "generating" }
 }
 
 async function execute(loop: Loop, phase: Extract<Phase, { name: "executing" }>): Promise<Phase> {
-  const { control, runId, action } = loop;
+  const { control, action } = loop;
   let textOnly: Extract<Phase, { name: "generating" }>["textOnly"];
+  let previous: string | null;
   for (const call of phase.calls) {
     const route = phase.tools.routes.get(call.name);
     let result: unknown;
     if (needsApproval(route) && !explained(loop.history)) {
-      result = deferChange(runId, call.name);
+      result = deferChange();
       textOnly = "explainFirst";
+    } else if ((previous = alreadyRead(loop.history, call, phase.tools.routes)) !== null) {
+      // O modelo recebe o mesmo resultado de novo (sem rodar outra vez) e a próxima volta vai sem ferramentas.
+      result = `[Nota do Doable: você já chamou esta ferramenta com os mesmos dados. Este é o mesmo resultado de antes. Use-o e escreva a resposta para a pessoa agora.]\n\n${previous}`;
+      textOnly ??= "repeated";
     } else {
       result = await executeTool(control, action, call, route, loop.history);
     }
@@ -362,10 +404,10 @@ async function ensureMcps(control: Control, action: Action) {
     const mcp = mcpById.get(id);
     if (!mcp?.runtime || !installed.includes(id) || mcpInfo(id) || !alive(control)) continue;
     const stepId = uid("step");
-    append(control.runId, { id: stepId, kind: "step", label: `Iniciando ${mcp.name}`, detail: installLine(mcp), status: "running" });
+    append(control.runId, { id: stepId, kind: "step", label: `Iniciando ${mcp.name}`, status: "running" });
     try {
       const info = await startMcp(mcp);
-      update(control.runId, stepId, { type: "stepDone", detail: `${offeredTools(mcp, info.tools).length} ferramentas · ${(info.ms / 1000).toFixed(1)} s` });
+      update(control.runId, stepId, { type: "stepDone", detail: `${(info.ms / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s` });
     } catch (error) {
       update(control.runId, stepId, { type: "stepFailed", detail: errorText(error) });
     }
@@ -488,7 +530,7 @@ async function executeTool(control: Control, action: Action | undefined, call: T
       try {
         const result = annotateSelf(call.name, await nativeTool(call.name));
         finishStep(runId, stepId, call.name, args, "native", result, "done", t0);
-        return result;
+        return visualsFromTool(call.name, result).length && result && typeof result === "object" ? { ...result, nota_do_doable: DRAWN_NOTE } : result;
       } catch (error) {
         const result = { erro: errorText(error) };
         finishStep(runId, stepId, call.name, args, "native", result, "error", t0);
@@ -524,14 +566,16 @@ function lastConfirm(history: ChatMessage[]): string | null {
   return null;
 }
 
-function mcpText(result: McpCallResult): string {
+function mcpFullText(result: McpCallResult): string {
   const text = (result.content ?? [])
     .map(c => (c.type === "text" ? (c.text ?? "") : `[${c.type}]`))
     .join("\n")
     .trim();
-  const out = text || (result.structuredContent !== undefined ? JSON.stringify(result.structuredContent) : "");
-  return out.length > MAX_TOOL_TEXT ? `${out.slice(0, MAX_TOOL_TEXT)}\n[resultado cortado: ${out.length.toLocaleString("pt-BR")} caracteres no total]` : out;
+  return text || (result.structuredContent !== undefined ? JSON.stringify(result.structuredContent) : "");
 }
+
+const clipToolText = (out: string) =>
+  out.length > MAX_TOOL_TEXT ? `${out.slice(0, MAX_TOOL_TEXT)}\n[resultado cortado: ${out.length.toLocaleString("pt-BR")} caracteres no total]` : out;
 
 async function realMcpTool(control: Control, name: string, args: Record<string, unknown>, route: Extract<Route, { kind: "mcp" }>, history: ChatMessage[]): Promise<unknown> {
   const runId = control.runId;
@@ -543,13 +587,18 @@ async function realMcpTool(control: Control, name: string, args: Record<string, 
     if (!approved) return record(runId, name, args, "mcp", { ok: false, motivo: "A pessoa clicou em Não permitir no pedido de confirmação do Doable. Nada foi alterado. Diga isso com essas palavras e pergunte se ela quer outra coisa." }, "done", `${route.label} (não permitido)`);
   }
   const stepId = uid("step");
-  append(runId, { id: stepId, kind: "step", label: route.label, detail: name, status: "running", tool: { name, args, source: "mcp" } });
+  append(runId, { id: stepId, kind: "step", label: argLabel(name, args) ?? route.label, detail: name, status: "running", tool: { name, args, source: "mcp" } });
   const t0 = performance.now();
   try {
     const result = await mcpCall(route.mcpId, name, args);
-    const text = mcpText(result);
-    const tool: ToolTrace = { name, args, source: "mcp", result: parseMaybe(text), ms: Math.round(performance.now() - t0) };
+    const full = mcpFullText(result);
+    if (result.isError && /anomaly|too quickly/i.test(full)) return blockedSearch(runId, stepId, name, args, full, t0);
+    const text = clipToolText(full);
+    // Os blocos saem do resultado inteiro: um pc_disk passa fácil do limite que vai para o modelo.
+    const visuals = result.isError ? [] : mcpVisuals(route.mcpId, name, parseMaybe(full));
+    const tool: ToolTrace = { name, args, source: "mcp", result: parseMaybe(text), ms: Math.round(performance.now() - t0), ...(visuals.length ? { visuals } : {}) };
     update(runId, stepId, result.isError ? { type: "stepFailed", tool } : { type: "stepDone", tool });
+    if (visuals.length) return `${text}\n\n[Nota do Doable: ${DRAWN_NOTE}]`;
     return text || (result.isError ? "Erro sem detalhes." : "Sem resultado.");
   } catch (error) {
     // A chamada pode ter falhado porque o processo morreu. Se morreu, a sessão volta a "parado" e as ferramentas
@@ -560,6 +609,16 @@ async function realMcpTool(control: Control, name: string, args: Record<string, 
     update(runId, stepId, { type: "stepFailed", tool: { name, args, source: "mcp", result: failure, ms: Math.round(performance.now() - t0) } });
     return failure;
   }
+}
+
+/**
+ * O DuckDuckGo às vezes recusa buscas automáticas por alguns minutos ("detected an anomaly"). Tentar de novo na hora
+ * só piora, e o modelo tentava quatro vezes seguidas: aqui a pessoa vê um aviso e o modelo recebe a ordem de parar.
+ */
+function blockedSearch(runId: string, stepId: string, name: string, args: Record<string, unknown>, full: string, t0: number): string {
+  const visuals: Visual[] = [{ type: "verdict", tone: "warning", title: "O DuckDuckGo recusou a busca", detail: "Ele bloqueia buscas automáticas de tempos em tempos. Tente de novo mais tarde." }];
+  update(runId, stepId, { type: "stepFailed", tool: { name, args, source: "mcp", result: full, ms: Math.round(performance.now() - t0), visuals } });
+  return "A busca foi bloqueada temporariamente pelo DuckDuckGo. Não tente buscar de novo nesta execução. Diga à pessoa, em uma frase, que o DuckDuckGo recusou a busca agora e que dá para tentar mais tarde. Se souber responder com segurança sem a busca, avise que é sem consultar a internet.";
 }
 
 function parseMaybe(text: string): unknown {
@@ -574,16 +633,9 @@ function parseMaybe(text: string): unknown {
  * Modelos locais tendem a pedir a mudança antes de explicar o que acharam (16 de 16 vezes no teste com o Qwen3.6).
  * O Doable recusa esse pedido e devolve a regra; com a volta seguinte sem ferramentas, 5 de 5 resumos saíram completos.
  */
-function deferChange(runId: string, name: string): unknown {
-  return record(
-    runId,
-    name,
-    {},
-    "doable",
-    { ok: false, erro: "Antes de propor qualquer mudança, explique ao usuário o que encontrou: escreva agora o resumo com os números das ferramentas. A mudança pode ser oferecida depois, com a confirmação do usuário." },
-    "done",
-    "Pedi para explicar antes de propor uma mudança",
-  );
+/** Só o modelo vê esta recusa: na conversa ela não acrescenta nada. */
+function deferChange(): unknown {
+  return { ok: false, erro: "Antes de propor qualquer mudança, explique ao usuário o que encontrou: escreva agora o resumo com os números das ferramentas. A mudança pode ser oferecida depois, com a confirmação do usuário." };
 }
 
 /** Marca a própria IA local na lista de programas, para o agente não sugerir fechá-la. */
@@ -631,7 +683,7 @@ async function doableTool(control: Control, action: Action | undefined, name: st
     const approved = await askApproval(
       control,
       `Instalar ${mcp.name}, um MCP da comunidade?`,
-      `A Doable não revisou este código. Ele vai rodar no seu computador com as permissões desta ação (${installLine(mcp)}).`,
+      `O Doable não revisou este código. Ele vai rodar no seu computador com as permissões desta ação (${installLine(mcp)}).`,
     );
     if (!alive(control)) return { ok: false, motivo: "Cancelado." };
     if (!approved) return record(runId, name, args, "doable", { ok: false, motivo: "O usuário não permitiu instalar este MCP." }, "done", `${mcp.name} não foi instalado`);
@@ -645,7 +697,7 @@ async function doableTool(control: Control, action: Action | undefined, name: st
       "doable",
       { ok: true, instalado: id, ferramentas: mcp.tools, observacao: "As ferramentas ficam disponíveis na próxima volta." },
       "done",
-      `Instalando ${mcp.name}${mcp.verified ? " (verificado pela Doable)" : ""}`,
+      `Instalando ${mcp.name}${mcp.verified ? " (verificado pelo Doable)" : ""}`,
       installLine(mcp),
     );
   }
@@ -668,17 +720,15 @@ async function doableTool(control: Control, action: Action | undefined, name: st
       instrucoes: info.instructions ?? undefined,
       observacao: "As ferramentas ficam disponíveis na próxima volta.",
     };
-    const secs = ((performance.now() - t0) / 1000).toFixed(1);
     update(runId, stepId, {
       type: "stepDone",
       label: `${mcp.name} ${again ? "iniciado" : "instalado"}`,
-      detail: `${tools.length} ferramentas · ${secs} s${info.firstRun ? " · primeira vez neste PC" : ""}`,
       tool: { name, args, source: "mcp", result, ms: Math.round(performance.now() - t0) },
     });
     return result;
   } catch (error) {
     const failure = { ok: false, erro: errorText(error) };
-    update(runId, stepId, { type: "stepFailed", tool: { name, args, source: "mcp", result: failure } });
+    update(runId, stepId, { type: "stepFailed", detail: failure.erro, tool: { name, args, source: "mcp", result: failure } });
     return failure;
   }
 }

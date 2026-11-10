@@ -26,7 +26,7 @@ Medido com Qwen3.6-35B-A3B UD-IQ4_XS, contexto de 16 mil, sem raciocínio, no se
 
 ### MCP de verdade (08/11/2026)
 
-`src-tauri/src/mcp.rs` é um cliente MCP por stdio: sobe o servidor com `npx -y`, faz o handshake (`initialize`, `notifications/initialized`), lista as ferramentas com paginação e chama `tools/call`. Cada MCP tem cache npm e pasta de dados próprios do Doable; o agenticdisk recebe `AGENTICDISK_HOME` apontando para a pasta dele. Os processos fecham junto com o app (`taskkill /T`, porque o npx abre o node como filho).
+`src-tauri/src/mcp.rs` é um cliente MCP por stdio: sobe o servidor com `npx -y`, faz o handshake (`initialize`, `notifications/initialized`), lista as ferramentas com paginação e chama `tools/call`. Cada MCP tem cache npm e pasta de dados próprios do Doable; o agenticdisk recebe `AGENTICDISK_HOME` apontando para a pasta dele. Antes de subir um MCP, o Rust confere o Node.js deste computador contra o mínimo que o catálogo declara para o pacote (D-012). Os processos fecham junto com o app (`taskkill /T`, porque o npx abre o node como filho).
 
 Teste com o agenticdisk 0.1.1, como se nunca tivesse sido usado neste PC (cache e pasta de dados novos), ação "Faxina segura no disco":
 

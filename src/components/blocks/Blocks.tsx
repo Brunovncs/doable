@@ -1,15 +1,18 @@
 import { useState, type FormEvent } from "react";
-import { Check, CircleAlert, CircleCheck, LockKeyhole, MessageSquareText, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Check, CircleAlert, CircleCheck, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, LockKeyhole, MessageSquareText, ShieldCheck, Sun, TriangleAlert } from "lucide-react";
 import { Alert } from "@/components/arc/alert/alert";
 import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
 import { PasswordField } from "@/components/arc/password-field/password-field";
 import { Textarea } from "@/components/arc/textarea/textarea";
 import type { InputAnswer } from "@/agent/runner";
-import type { Tone, Visual } from "@/data/types";
+import type { Sky, Tone, Visual } from "@/data/types";
 import { pwnedCount, pwnedOutcome } from "@/lib/pwned";
 import type { RunMessage } from "@/state/types";
 import styles from "./Blocks.module.css";
+
+const skyIcon: Record<Sky, typeof Sun> = { sun: Sun, partly: CloudSun, cloud: Cloud, fog: CloudFog, drizzle: CloudDrizzle, rain: CloudRain, storm: CloudLightning, snow: CloudSnow };
+const skyText: Record<Sky, string> = { sun: "Sol", partly: "Sol e nuvens", cloud: "Nublado", fog: "Neblina", drizzle: "Garoa", rain: "Chuva", storm: "Tempestade", snow: "Neve" };
 
 const badgeTone = (tone: Tone | undefined) => (tone === "success" || tone === "warning" || tone === "danger" ? tone : "neutral");
 
@@ -75,7 +78,9 @@ export function VisualView({ visual }: { visual: Visual }) {
               <li key={s.label} className={styles.legendItem}>
                 <span className={styles.swatch} data-tone={s.tone ?? "neutral"} data-shade={shade[i]} aria-hidden="true" />
                 <span className={styles.legendText}>
-                  <span className={styles.legendLabel}>{s.label}</span>
+                  <span className={styles.legendLabel} title={s.label}>
+                    {s.label}
+                  </span>
                   <span className={styles.legendValue}>
                     {amount(s.value)} <span className={styles.caption}>{Math.round((s.value / total) * 100)}%</span>
                   </span>
@@ -110,6 +115,70 @@ export function VisualView({ visual }: { visual: Visual }) {
           </ul>
         </section>
       );
+    case "bars": {
+      const max = Math.max(1, ...visual.items.map(i => i.value));
+      return (
+        <section className={styles.card} aria-label={visual.title}>
+          <div className={styles.head}>
+            <h3 className={styles.title}>{visual.title}</h3>
+            {visual.caption && <span className={styles.caption}>{visual.caption}</span>}
+          </div>
+          <ol className={styles.bars} role="img" aria-label={visual.items.map(i => `${i.label}: ${i.display ?? i.value}`).join(", ")}>
+            {visual.items.map((item, i) => (
+              <li key={`${item.label}-${i}`} className={styles.bar}>
+                <span className={styles.barValue}>{item.value ? (item.display ?? item.value) : ""}</span>
+                <span className={styles.barTrack}>
+                  <span className={styles.barFill} data-tone={item.tone ?? "neutral"} style={{ height: `${item.value ? Math.max(4, (item.value / max) * 100) : 0}%` }} />
+                </span>
+                <span className={styles.barLabel}>{item.label}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      );
+    }
+    case "forecast": {
+      const top = Math.max(...visual.days.map(d => d.max));
+      const bottom = Math.min(...visual.days.map(d => d.min));
+      const span = Math.max(1, top - bottom);
+      return (
+        <section className={styles.card} aria-label={visual.title}>
+          <div className={styles.head}>
+            <h3 className={styles.title}>{visual.title}</h3>
+            {visual.caption && <span className={styles.caption}>{visual.caption}</span>}
+          </div>
+          <ul className={styles.days}>
+            {visual.days.map(day => {
+              const Icon = skyIcon[day.sky];
+              return (
+                <li key={day.label} className={styles.day}>
+                  <span className={styles.dayName}>{day.label}</span>
+                  <span className={styles.daySky}>
+                    <Icon size={20} strokeWidth={1.75} className={styles.dayIcon} data-sky={day.sky} aria-hidden="true" />
+                    <span className={styles.daySkyText}>{skyText[day.sky]}</span>
+                  </span>
+                  <span className={styles.dayRain} data-high={(day.rain ?? 0) >= 60 || (day.rainMm ?? 0) >= 10 || undefined}>
+                    {day.rain !== undefined
+                      ? day.rain >= 10
+                        ? `${Math.round(day.rain)}%`
+                        : ""
+                      : day.rainMm !== undefined && day.rainMm >= 0.5
+                        ? `${day.rainMm.toLocaleString("pt-BR", { maximumFractionDigits: day.rainMm < 10 ? 1 : 0 })} mm`
+                        : ""}
+                  </span>
+                  <span className={styles.dayMin}>{Math.round(day.min)}°</span>
+                  {/* A faixa mostra onde a máxima e a mínima do dia caem dentro da semana inteira. */}
+                  <span className={styles.dayRange} aria-hidden="true">
+                    <span style={{ left: `${((day.min - bottom) / span) * 100}%`, right: `${100 - ((day.max - bottom) / span) * 100}%` }} />
+                  </span>
+                  <span className={styles.dayMax}>{Math.round(day.max)}°</span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      );
+    }
     case "verdict": {
       const Icon = visual.tone === "success" ? CircleCheck : visual.tone === "danger" ? CircleAlert : visual.tone === "warning" ? TriangleAlert : ShieldCheck;
       return (

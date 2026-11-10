@@ -1,5 +1,4 @@
 import { byokProviders, estimateUsd, externalById, planById } from "@/data/connections";
-import { localById } from "@/data/local";
 import type { Action } from "@/data/types";
 import { formatUsd } from "@/lib/format";
 import { isReady } from "./connection";
@@ -57,7 +56,7 @@ export function usageSummary(c: Connection): string {
     case "byok":
       return c.byok ? `${formatUsd(c.byok.spent)}/mês` : "Sem chave";
     case "local":
-      return isReady(c, "local") ? `Grátis · ${localById.get(c.local.runtime)?.name}` : "Não configurada";
+      return isReady(c, "local") ? "" : "Não configurada";
     case "external":
       return c.external.detected ? "Uso na sua assinatura" : "Não encontrado";
     default: {
@@ -99,7 +98,7 @@ export function gate(c: Connection, action: Action | null): Gate {
       if (!c.byok) return notConnected();
       return { ok: true, consumption: { kind: "byok", usd }, costNote: `~${formatUsd(usd)} na sua chave ${providerLabel(c.byok.provider)}` };
     case "local":
-      return { ok: true, consumption: { kind: "none" }, costNote: "Sem custo · roda no seu computador" };
+      return { ok: true, consumption: { kind: "none" }, costNote: "" };
     case "external": {
       const agent = externalById.get(c.external.agent)?.name ?? "agente";
       return { ok: true, consumption: { kind: "none" }, costNote: `Conta na sua assinatura do ${agent}` };

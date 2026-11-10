@@ -42,7 +42,7 @@ export function UpdateSettings() {
         id="updates"
         className={page.sectionTitle}
         title="Atualizações"
-        info="O Doable pergunta ao GitHub se há versão nova ao abrir e a cada 30 minutos. Nada sobre você é enviado. As atualizações são assinadas: o app só instala o que a Doable publicou."
+        info="O Doable pergunta ao GitHub se há versão nova ao abrir e a cada 30 minutos. Nada sobre você é enviado. As atualizações são assinadas: o app só instala o que o Doable publicou."
       />
       <div className={page.group}>
         <div className={page.row}>

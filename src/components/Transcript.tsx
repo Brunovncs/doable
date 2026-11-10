@@ -1,15 +1,16 @@
 import { useState, type ReactNode } from "react";
 import { Bot, Brain, Check, ChevronDown, CircleAlert, LoaderCircle, ShieldCheck, X } from "lucide-react";
 import { answerApproval, answerInput, type InputAnswer } from "@/agent/runner";
+import { argLabel } from "@/agent/tools";
 import { passwordEvents } from "@/sim/script";
 import { InputView, VisualView } from "./blocks/Blocks";
-import { visualsFromTool } from "./blocks/fromTools";
+import { mcpVisuals, visualsFromTool } from "./blocks/fromTools";
 import { Alert } from "@/components/arc/alert/alert";
 import { Badge } from "@/components/arc/badge/badge";
 import { navigate } from "@/lib/router";
 import { Button } from "@/components/arc/button/button";
 import { CodeBlock } from "@/components/arc/code-block/code-block";
-import { actionById } from "@/data/catalog";
+import { actionById, mcps } from "@/data/catalog";
 import { useCommands } from "@/state/commands";
 import { useStore } from "@/state/context";
 import type { Run, RunMessage, ToolTrace } from "@/state/types";
@@ -21,13 +22,28 @@ import styles from "./Transcript.module.css";
 export function Transcript({ run }: { run: Run }) {
   return (
     <ol className={styles.list} aria-label="Conversa com o agente">
-      {run.messages.map(message => (
+      {shown(run.messages).map(message => (
         <li key={message.id} className={styles.item} data-kind={message.kind}>
           <MessageView message={message} runId={run.id} live={run.engine === "local"} />
         </li>
       ))}
     </ol>
   );
+}
+
+/**
+ * Passos internos do Doable que não dizem nada à pessoa: conferir a lista de MCPs e a recusa que obriga o modelo a
+ * explicar antes de mudar algo (execuções antigas ainda guardam essa recusa como passo).
+ */
+const internal = (m: RunMessage) => m.kind === "step" && m.tool?.source === "doable" && (m.tool.name === "mcp_list_installed" || m.label.startsWith("Pedi para explicar"));
+
+/**
+ * Some também a frase curta que o modelo escreve logo antes de chamar uma ferramenta ("Agora vou montar o plano"):
+ * o passo já aparece na tela, e modelos locais narram mesmo com a instrução de não narrar.
+ */
+function shown(messages: RunMessage[]): RunMessage[] {
+  const kept = messages.filter(m => !internal(m));
+  return kept.filter((m, i) => !(m.kind === "agent" && !m.streaming && m.text.trim().length < 180 && !m.text.includes("\n") && kept[i + 1]?.kind === "step"));
 }
 
 function MessageView({ message, runId, live }: { message: RunMessage; runId: string; live: boolean }) {
@@ -100,10 +116,7 @@ function PromptView({ text }: { text: string }) {
   return (
     <div className={styles.prompt}>
       <button type="button" className={styles.promptToggle} aria-expanded={open} onClick={() => setOpen(v => !v)}>
-        <span>
-          <span className={styles.promptTitle}>Prompt entregue ao agente</span>
-          <span className={styles.promptHint}>O botão é só este texto. O agente decide como executar.</span>
-        </span>
+        <span className={styles.promptTitle}>Prompt da ação</span>
         <ChevronDown size={16} strokeWidth={1.75} className={styles.chevron} data-open={open} aria-hidden="true" />
       </button>
       {open && <CodeBlock code={text} filename="prompt.md" language="markdown" />}
@@ -179,7 +192,22 @@ function ThinkingView({ message }: { message: Extract<RunMessage, { kind: "think
   );
 }
 
-const sourceLabel: Record<ToolTrace["source"], string> = { native: "Lido no seu PC", sim: "Simulado", doable: "Doable", mcp: "MCP de verdade" };
+/** Resultado que só existe para o Doable desenhar: um MCP real guarda os blocos; execuções antigas não guardavam. */
+function stepVisuals(tool: ToolTrace) {
+  if (tool.source === "native") return visualsFromTool(tool.name, tool.result);
+  // Com o resultado inteiro guardado, os blocos saem dele (e acompanham melhorias no desenho); cortado, valem os salvos.
+  const owner = tool.source === "mcp" && tool.result !== undefined && typeof tool.result !== "number" ? mcps.find(m => m.runtime && m.tools.includes(tool.name)) : undefined;
+  if (owner) return mcpVisuals(owner.id, tool.name, tool.result);
+  return tool.visuals ?? [];
+}
+
+/** Execuções antigas guardaram o título em inglês que o MCP anuncia; o rótulo em português do catálogo vale mais. */
+function stepLabel(label: string, tool?: ToolTrace): string {
+  if (tool?.source !== "mcp") return label;
+  const pt = argLabel(tool.name, tool.args) ?? mcps.find(m => m.labels?.[tool.name])?.labels?.[tool.name];
+  if (!pt || label.startsWith(pt)) return label;
+  return label.endsWith("(não permitido)") ? `${pt} (não permitido)` : pt;
+}
 
 function StepView({ message }: { message: Extract<RunMessage, { kind: "step" }> }) {
   const [open, setOpen] = useState(false);
@@ -197,12 +225,12 @@ function StepView({ message }: { message: Extract<RunMessage, { kind: "step" }> 
       <div className={styles.step} data-status={message.status}>
         {icon}
         <span className={styles.stepLabel}>{message.label}</span>
-        {message.detail && <code className={styles.stepDetail}>{message.detail}</code>}
+        {message.detail && <span className={styles.stepMs}>{message.detail}</span>}
       </div>
     );
   }
   const hasArgs = Boolean(tool.args && typeof tool.args === "object" && Object.keys(tool.args).length > 0);
-  const visuals = message.status === "done" && tool.source === "native" ? visualsFromTool(tool.name, tool.result) : [];
+  const visuals = message.status === "done" ? stepVisuals(tool) : message.status === "error" ? (tool.visuals ?? []) : [];
   return (
     <div className={styles.toolBlock}>
       <ToolStepRow message={message} tool={tool} icon={icon} hasArgs={hasArgs} open={open} setOpen={setOpen} />
@@ -232,16 +260,18 @@ function ToolStepRow({
     <div className={styles.toolStep}>
       <button type="button" className={styles.step} data-status={message.status} aria-expanded={open} onClick={() => setOpen(v => !v)}>
         {icon}
-        <span className={styles.stepLabel}>{message.label}</span>
-        {message.detail && <code className={styles.stepDetail}>{message.detail}</code>}
-        <Badge size="sm" tone={tool.source === "native" || tool.source === "mcp" ? "success" : tool.source === "sim" ? "warning" : "neutral"}>
-          {sourceLabel[tool.source]}
-        </Badge>
-        {tool.ms !== undefined && <span className={styles.stepMs}>{tool.ms < 1000 ? `${tool.ms} ms` : `${(tool.ms / 1000).toFixed(1)} s`}</span>}
+        <span className={styles.stepLabel}>{stepLabel(message.label, tool)}</span>
+        {tool.source === "sim" && (
+          <Badge size="sm" tone="warning">
+            Demonstração
+          </Badge>
+        )}
+        {tool.ms !== undefined && tool.ms >= 2000 && <span className={styles.stepMs}>{`${Math.round(tool.ms / 1000).toLocaleString("pt-BR")} s`}</span>}
         <ChevronDown size={14} strokeWidth={1.75} className={styles.chevron} data-open={open} aria-hidden="true" />
       </button>
       {open && (
         <div className={styles.toolDetail}>
+          <p className={styles.toolName}>{tool.name}</p>
           {hasArgs && <JsonBox title="Pedido do modelo" value={tool.args} />}
           {tool.result !== undefined && <JsonBox title="O que voltou" value={tool.result} />}
         </div>

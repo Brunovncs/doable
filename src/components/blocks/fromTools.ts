@@ -1,4 +1,8 @@
 import type { Tone, Visual } from "@/data/types";
+import { agenticdiskVisuals } from "./fromAgenticdisk";
+import { openMeteoVisuals } from "./fromOpenMeteo";
+import { searchVisuals } from "./fromSearch";
+import { programName } from "./names";
 
 /**
  * Blocos visuais montados do resultado de uma ferramenta nativa (lida de verdade neste PC). Assim a IA local
@@ -20,6 +24,19 @@ export function visualsFromTool(name: string, result: unknown): Visual[] {
       return ping(r);
     default:
       return [];
+  }
+}
+
+/** Blocos visuais do resultado de um MCP de verdade, para os MCPs que o Doable sabe desenhar. */
+export function mcpVisuals(mcpId: string, name: string, result: unknown): Visual[] {
+  if (mcpId === "web-search") return searchVisuals(name, result);
+  if (!result || typeof result !== "object" || Array.isArray(result)) return [];
+  try {
+    if (mcpId === "agenticdisk") return agenticdiskVisuals(name, result as Record<string, unknown>);
+    if (mcpId === "open-meteo") return openMeteoVisuals(name, result);
+    return [];
+  } catch {
+    return [];
   }
 }
 
@@ -52,7 +69,7 @@ function overview(r: Record<string, unknown>): Visual[] {
       title: "O que mais usa memória agora",
       items: heavy.map(p => {
         const mb = num(p.memoria_mb);
-        return { label: str(p.programa), meta: mb >= 1024 ? gb(mb / 1024) : `${mb.toLocaleString("pt-BR")} MB`, tone: mb >= 4096 ? "warning" : "neutral" };
+        return { label: programName(str(p.programa)), meta: mb >= 1024 ? gb(mb / 1024) : `${mb.toLocaleString("pt-BR")} MB`, tone: mb >= 4096 ? "warning" : "neutral" };
       }),
     });
   }
@@ -69,7 +86,7 @@ function startup(r: Record<string, unknown>): Visual[] {
       type: "list",
       title: "Abrem junto com o Windows",
       caption: `${active.length} ativos de ${num(r.total) || active.length}${more > 0 ? `, mostrando ${shown.length}` : ""}`,
-      items: shown.map(p => ({ label: str(p.programa), meta: str(p.para) })),
+      items: shown.map(p => ({ label: programName(str(p.programa)) })),
     },
   ];
 }

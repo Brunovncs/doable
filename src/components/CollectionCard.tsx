@@ -1,7 +1,6 @@
 import { Button } from "@/components/arc/button/button";
 import { actionById } from "@/data/catalog";
 import type { Collection } from "@/data/types";
-import { formatInstalls } from "@/lib/format";
 import { href } from "@/lib/router";
 import { useStore } from "@/state/context";
 import { ActionIcon } from "./ActionIcon";
@@ -18,7 +17,7 @@ export function CollectionCard({ collection }: { collection: Collection }) {
         <span className={styles.name}>{collection.name}</span>
         <span className={styles.description}>{collection.description}</span>
         <span className={styles.meta}>
-          por {collection.author} · {collection.actionIds.length} ações · {formatInstalls(collection.installs)}
+          por {collection.author} · {collection.actionIds.length} ações
         </span>
       </a>
       <ul className={styles.list} aria-label={`Ações de ${collection.name}`}>

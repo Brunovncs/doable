@@ -190,7 +190,7 @@ function OpenRouterSetup({ onDone }: { onDone?: () => void }) {
     <div className={styles.panel}>
       <Header
         title="Minha conta OpenRouter"
-        info="Você entra na sua conta OpenRouter e autoriza o Doable. Cada execução é cobrada nos seus créditos, pelo preço de tabela do modelo. A Doable não vê seu cartão nem sua senha."
+        info="Você entra na sua conta OpenRouter e autoriza o Doable. Cada execução é cobrada nos seus créditos, pelo preço de tabela do modelo. O Doable não vê seu cartão nem sua senha."
       />
       {account.connected ? (
         <>
