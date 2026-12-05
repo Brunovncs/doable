@@ -1,5 +1,35 @@
 # Changelog
 
+## Não lançado
+
+- Nada é simulado. As ações de demonstração agora rodam de verdade, com ferramentas próprias do Doable para PC, rede, arquivos, documentos, impressoras, links e lembretes. Os MCPs fictícios saíram do catálogo.
+- Nova ação "Conferir os drivers": mostra os aparelhos com problema, os drivers esquecidos de programas desinstalados e a idade dos drivers de vídeo, rede, áudio e Bluetooth. Para os antigos, procura a versão no site do fabricante.
+- OpenRouter de verdade: entrar com a conta, ver o crédito, escolher o modelo e definir um limite de gasto por mês. As chaves de API (Anthropic, OpenAI, Google) também funcionam, guardadas no Gerenciador de Credenciais do Windows.
+- A loja ganhou a seção "Recomendadas", com as ações mais úteis no dia a dia.
+- Coleções são compartilhadas por um código: quem recebe cola em "Importar coleção".
+- O menu de uso da sua IA abre no app (antes falhava por falta de permissão).
+- Erros vindos dos agentes e MCPs escondem chaves e tokens antes de aparecer na tela.
+- Aberto no navegador, o Doable avisa que precisa do app.
+- Confirmar uma lista de mudanças libera só o que está nela. Antes, um "sim" deixava o agente fazer qualquer coisa pelo resto da conversa. No Codex o modo só de leitura nunca é desligado, e o Claude Code não ganha mais PowerShell e gravação de arquivos por tabela.
+- Novo "Permitir os próximos pedidos iguais nesta conversa": organizar 200 arquivos não pede mais 200 confirmações. "Permitir tudo" agora vale até o fim da conversa, e não só até a próxima mensagem.
+- Os agentes instalados perguntam antes de abrir páginas e antes de ler pastas com senhas e chaves (.ssh, credenciais, dados dos navegadores). Ferramentas da comunidade pedem permissão também nos agentes.
+- "Conferir um link" não visita mais o site: analisa o endereço, letras trocadas, encurtadores e a idade do domínio. Visitar virou um passo separado, com confirmação e sem acesso à rede de casa.
+- Copiar arquivos pula pastas privadas e nunca grava na pasta Inicializar do Windows nem em pastas do sistema. Uma cópia grande não trava mais as outras ferramentas.
+- Arquivos do OneDrive que estão só na nuvem voltam a aparecer nas buscas e nos duplicados, sem serem baixados.
+- Planilhas e extratos trazem os totais calculados sobre todas as linhas, e a IA não soma mais à mão um trecho cortado.
+- A confirmação da faxina do disco aparece em português, e só vale a prévia que o próprio Doable gerou.
+- 10 ações novas: Este boleto é verdadeiro?, A operadora entrega o que eu pago?, Entender um contrato, O que é este programa?, Meu PC aguenta este jogo?, Lembrar de IPVA, CNH e licenciamento, Backup antes de formatar, Assinaturas que estou pagando, Alerta de temporal e Conferir um link antes de clicar.
+- "Wi-Fi lento" mede o sinal, a faixa e o canal de verdade. "Meu PC aguenta?" lê a placa de vídeo.
+- As ações recomendadas e as que já vêm na biblioteca rodam sem instalar nada. As que precisam do Node.js avisam isso na página da ação.
+- A faxina do disco diz com clareza o que é apagado de vez e pergunta antes de mexer na Lixeira, em Downloads e no windows.old.
+- Erros aparecem em português simples, sem código.
+- Um dado salvo com defeito não apaga mais favoritos, coleções e histórico: o resto é mantido e uma cópia de segurança é guardada. Com o armazenamento cheio, as conversas antigas são enxugadas em vez de pararem de ser salvas.
+- A conversa não puxa mais a tela para baixo quando você subiu para ler. O app ficou mais leve enquanto a IA escreve.
+- "Recomeçar do zero" também apaga as chaves de API do Gerenciador de Credenciais.
+- Com o teto de gasto do OpenRouter, a conversa para assim que o teto é atingido.
+- As fontes vêm junto com o app, sem chamar o Google a cada abertura.
+- Um erro numa tela mostra uma página para recarregar, em vez de deixar a janela branca.
+
 ## 0.2.0
 
 - 18 ações novas com MCPs de verdade:

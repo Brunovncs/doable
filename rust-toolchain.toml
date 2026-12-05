@@ -1,0 +1,5 @@
+# A mesma versão do Rust no CI, no release e em quem contribui. Para subir: troque aqui e rode o clippy de novo.
+[toolchain]
+channel = "1.100.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

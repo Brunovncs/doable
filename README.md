@@ -1,71 +1,125 @@
-# Doable
+<h1><img src="src-tauri/icons/128x128.png" width="40" align="absmiddle" alt=""> Doable</h1>
 
-*Make anything doable.* Caixa de ferramentas de ações para o público geral. Cada botão é um prompt para o seu agente, que instala sozinho os MCPs de que precisa.
+**Make AI actually do things.**
+Doable is a Windows app full of ready-made actions, such as *Why is my PC slow?*, *Is this message a scam?*,
+*Free up disk space* or *Check my drivers*, that an AI carries out on your own computer. You bring the AI you
+already pay for. Doable gives it the right tools, shows what it finds as pictures instead of logs, and asks before
+anything changes.
 
-**Status:** no app desktop, o modo **IA local** roda de verdade com o LM Studio ou o Ollama (ferramentas de leitura do PC reais, mudanças sempre com confirmação e ainda simuladas). Os outros modos, o marketplace e os MCPs que não leem o PC continuam simulados. No navegador, tudo é simulado.
+[![Download for Windows](https://img.shields.io/github/v/release/Brunovncs/doable-releases?label=Windows&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDBoMTEuNHYxMS40SDB6TTEyLjYgMEgyNHYxMS40SDEyLjZ6TTAgMTIuNmgxMS40VjI0SDB6TTEyLjYgMTIuNkgyNFYyNEgxMi42eiIvPjwvc3ZnPg%3D%3D&style=for-the-badge&color=7c5cff)](https://github.com/Brunovncs/doable-releases/releases/latest)
 
-## Rodar
+The app is in Brazilian Portuguese.
+
+## Features
+
+- **One button per task.** 51 actions for the computer, the internet, files, security, money, home, travel and
+  shopping. Each one is a short, reviewed set of steps plus the tools it is allowed to use.
+- **The AI you already have.** ChatGPT through Codex, Gemini through Antigravity, Claude through Claude Code,
+  GitHub Copilot, Cursor and OpenCode, all signed in with your own account. Or a local model in LM Studio or
+  Ollama, an OpenRouter account, or an API key from Anthropic, OpenAI or Google.
+- **Real tools, not screen scraping.** Doable ships its own MCP servers for the PC, network, files, documents,
+  printers, links and reminders. It also runs pinned versions of public ones:
+  [agenticdisk](https://www.npmjs.com/package/agenticdisk), the official
+  [filesystem server](https://github.com/modelcontextprotocol/servers), DuckDuckGo search, Fetch and Open-Meteo.
+- **Nothing changes without a yes.** Every change shows exactly what it will do first, and approving a list
+  allows that list and nothing more. Your files only ever go to the Recycle Bin. Windows settings changed through
+  agenticdisk are journaled and can be undone; caches and temporary files it clears are deleted for good, and the
+  preview says so.
+- **Pictures, not logs.** Disk breakdowns, memory meters, blue screens per month, driver ages, weather
+  forecasts and search results are drawn from what the tools return.
+- **Your secrets stay put.** API keys live in Windows Credential Manager. The leaked-password check never shows
+  the password to the AI: only the first 5 characters of its SHA-1 hash go to
+  [Have I Been Pwned](https://haveibeenpwned.com/API/v3#PwnedPasswords).
+- **Plan usage at a glance.** Click your AI in the sidebar to see how much of its 5-hour and weekly limits is
+  left, read straight from Claude Code, Codex or Antigravity.
+- **Collections.** Group actions into your own categories and share them as a code someone else pastes in.
+- **Automatic updates**, signed and applied from inside the app.
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[Action<br/>steps + allowed tools] --> R{Runner}
+  R -->|ACP or CLI| X[Your agent<br/>Codex, Antigravity, Claude Code...]
+  R -->|chat API| M[Model loop<br/>local, OpenRouter or API key]
+  X --> T[MCP servers over stdio<br/>built-in + pinned npm]
+  M --> T
+  T -->|change requested| C[Confirmation in Doable]
+```
+
+An action is a prompt, the steps it must follow and the MCP servers it may use. When you press it, Doable
+either hands it to your agent, passing the MCP servers along through ACP or the agent's CLI, or runs its own
+tool-calling loop against a model. Tools that only read run straight away. Anything that writes stops and waits
+for you in the conversation. Design decisions, with the evidence behind them, are logged in
+[docs/decisoes.md](docs/decisoes.md).
+
+## Install
+
+Download `Doable_<version>_x64-setup.exe` from the
+[latest release](https://github.com/Brunovncs/doable-releases/releases/latest) and run it.
+
+- **Windows 10 and 11, x64.** It installs to `C:\Program Files\Doable` and keeps your data in
+  `%LOCALAPPDATA%\app.doable.desktop`.
+- **SmartScreen.** The installer is not code-signed yet, so the first run warns you. Choose More info, then
+  Run anyway.
+- **Node.js.** Actions that use public MCP servers need it, version 24 or newer for the file actions. Doable
+  checks the installed version and says what is missing. The built-in tools need nothing extra.
+- **An AI.** The first screen walks you through connecting one.
+
+## Building
 
 ```powershell
 npm install
-npm run tauri dev    # app desktop (Tauri 2), com a IA local de verdade
-npm run dev          # só o front no navegador, em http://localhost:1420 (simulado)
+npm run tauri dev        # the desktop app, with hot reload
 ```
 
-Para a IA local: abra o LM Studio, ligue o servidor (`lms server start`) e escolha o modelo em **Como as ações rodam → IA local**. O Doable carrega o modelo sozinho na primeira execução. Modelo testado: Qwen3.6 35B A3B (UD-IQ4_XS) numa RTX 5070 de 12 GB com 32 GB de RAM.
-
-## Verificar
+You need [Node.js](https://nodejs.org) 22 or newer, [rustup](https://rustup.rs) (it installs the Rust version pinned
+in `rust-toolchain.toml`), and the Visual Studio Build Tools with the C++ workload. CI runs the same checks as:
 
 ```powershell
-npm run typecheck; npm run lint; npm run build
-cd src-tauri; cargo test --lib; cargo clippy --lib --tests
-cargo test --lib print_real_tools -- --ignored --nocapture   # roda as ferramentas nativas neste PC
-cargo test --lib real_node -- --ignored --nocapture          # lê o Node.js deste PC e diz quais MCPs ele atende
-python docs/simulacoes/tooltest-local.py qwen3.6-35b-a3b    # loop de ferramentas direto no LM Studio
+npm run typecheck; npm run lint; npm test; npm run build
+cd src-tauri; cargo fmt --check; cargo clippy --locked --all-targets -- -D warnings; cargo test --locked --lib
 ```
 
-## Releases e atualização automática
+`npm run dev` serves only the frontend at `http://127.0.0.1:1420`. On its own it shows a page asking you to
+open the app, because every action needs the desktop side. Releases are cut from a tag, as described in
+[docs/releasing.md](docs/releasing.md).
 
-1. Atualize o `CHANGELOG.md`: troque `## Não lançado` por `## X.Y.Z`.
-2. `npm run version:set X.Y.Z` (troca a versão em `package.json`, `tauri.conf.json` e `Cargo.toml`) e `cargo check` em `src-tauri` para o `Cargo.lock` acompanhar.
-3. Commit, `git tag vX.Y.Z` e `git push --follow-tags`.
-
-O workflow `Release` confere se tag, versões e CHANGELOG batem, compila o instalador NSIS assinado e publica o release com o `latest.json`. Rodar o workflow à mão só compila e guarda o instalador como artefato, sem publicar.
-
-**Instalador** (`src-tauri/windows/`): o NSIS do Tauri com um modelo próprio (`installer.nsi`, partindo do da tauri-cli 2.12.4) e textos revisados (`PortugueseBR.nsh`, `English.nsh`). Instala para o computador em `C:\Program Files\Doable` (pede administrador, e cada atualização também), com os dados por usuário em `%LOCALAPPDATA%\app.doable.desktop`; uma instalação antiga por usuário, como a v0.1.0, é removida mantendo os dados e os atalhos que ela tinha. No fim pergunta por menu Iniciar, área de trabalho e abrir o app; reinstalar atualiza no lugar e respeita os atalhos escolhidos; o desinstalador pergunta se mantém os dados ou remove tudo (`%LOCALAPPDATA%\app.doable.desktop`). Linha de comando: `/S` silencioso, `/D=pasta`, `/NS` sem atalhos; o updater usa `/P /R /UPDATE`, que não mexe nos atalhos. A imagem lateral sai de `pwsh scripts/installer-sidebar.ps1`, uma por escala de tela, e o instalador usa a da tela. Para compilar só o instalador, sem assinar a atualização: `npx tauri build --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":false}}'`.
-
-O app procura atualização ao abrir, a cada 30 minutos e ao voltar para a janela (desligável em Configurações → Atualizações). O aviso aparece na barra lateral: "Atualizar", "Atualizando 40%" e "Reiniciar". As atualizações são assinadas com a chave em `~/.tauri/doable.key`; sem ela não dá para atualizar quem já instalou, então guarde um backup.
-
-**Repositório privado:** o código fica em `Brunovncs/doable` (privado) e os instaladores em `Brunovncs/doable-releases` (público, só README e releases), que é de onde o app baixa as atualizações. É o padrão para app de código fechado distribuído pelo GitHub.
-
-- **Automático (configurado):** o segredo `RELEASES_TOKEN` (token *fine-grained* com acesso só a `doable-releases`, **Contents: Read and write**) e a variável `RELEASES_REPO=doable-releases` fazem a tag publicar direto no repositório público. O primeiro passo do workflow confere o token em segundos; quando ele vencer, crie outro e rode `gh secret set RELEASES_TOKEN --repo Brunovncs/doable` num terminal seu, colando o valor quando pedir.
-- **Sem token:** apague a variável (`gh variable delete RELEASES_REPO --repo Brunovncs/doable`) e o release volta para o repositório privado. Depois rode `pwsh scripts/publish-public.ps1 vX.Y.Z`, que copia instalador, assinatura e `latest.json` para o público, aponta o `latest.json` para lá e confere se o endereço do updater responde. `-DryRun` só mostra o que faria.
-
-## Onde está cada coisa
-
-| Caminho | O quê |
+| Path | What |
 |---|---|
-| `src/data/catalog.ts` | Ações, MCPs, categorias e coleções |
-| `src/data/prompt.ts` | Monta o prompt que cada botão entrega ao agente |
-| `src/data/connections.ts`, `src/data/local.ts` | Os 6 jeitos de rodar as ações, planos, runtimes locais e modelos indicados |
-| `src/agent/` | IA local: ponte com o Rust (`bridge.ts`), loop do agente (`runner.ts`), ferramentas (`tools.ts`), prompts |
-| `src/sim/script.ts` | Roteiro simulado das execuções nos outros modos e no navegador |
-| `src/state/` | Estado do app (reducer, provider, motor das execuções simuladas, `metering.ts`), persistido em `localStorage` (`doable:v2`) |
-| `src/pages/`, `src/components/` | Telas. A configuração da IA local fica em `src/components/local/` |
-| `src/components/arc/` | Componentes do [Arc UI](https://uiarc.dev) (instalados via shadcn, não editar) |
-| `src-tauri/src/local.rs` | Cliente do LM Studio e do Ollama (só loopback), streaming e cancelamento |
-| `src-tauri/src/tools.rs`, `hardware.rs` | Ferramentas nativas só de leitura e leitura do hardware (DXGI) |
-| `src-tauri/src/mcp.rs` | Cliente MCP por stdio; os MCPs ficam num job do Windows e morrem junto com o app |
-| `src-tauri/windows/` | Modelo e textos do instalador NSIS, imagem lateral |
-| `src-tauri/app-icon.svg` | Fonte do ícone. `npx tauri icon src-tauri/app-icon.svg` gera `src-tauri/icons/` (apague as pastas `android` e `ios` que ele cria); a cópia em `public/doable.svg` é a marca da barra lateral e o favicon |
+| `src/data/` | The catalog (actions, MCP servers, collections), the agents, connection modes and prompts |
+| `src/agent/` | Bridge to Rust, the model loop (`runner.ts`), the agent runner, tool routing, result visuals |
+| `src/state/` | App state: reducer, run state machines, commands, spending cap; persisted to `localStorage` |
+| `src/pages/`, `src/components/` | Screens. `components/arc/` is vendored [Arc UI](https://uiarc.dev) (MIT, see its `LICENSE`) and is not edited |
+| `src-tauri/src/` | Agents over ACP and CLIs, the MCP client, built-in tools, local and cloud model clients |
 
-## Docs
+## Privacy
 
-| Documento | Conteúdo |
-|---|---|
-| [docs/decisoes.md](docs/decisoes.md) | Decidido, proposto e em aberto (comece por D-004, D-005 e D-008) |
-| [docs/01-proposta.md](docs/01-proposta.md) | Proposta original de planejamento (anterior à decisão D-004) |
-| [docs/02-arquitetura-agentic.md](docs/02-arquitetura-agentic.md) | Como sistemas agentic funcionam, do zero |
-| [docs/03-custos.md](docs/03-custos.md) | Preços oficiais (08/11/2026) e simulações de custo |
-| [docs/04-plano-de-estudos.md](docs/04-plano-de-estudos.md) | Plano de estudos de arquitetura agentic |
-| [docs/05-ia-local.md](docs/05-ia-local.md) | IA local: o que foi implementado, medições e o que falta |
+Doable has no server and no account, and it collects no telemetry. Fonts and icons ship with the app, so opening it
+contacts no one. What leaves your computer depends on what you choose:
+
+- The text of a conversation goes to the AI you connected, under that provider's terms.
+- Web searches go to DuckDuckGo, pages are fetched from their own sites and forecasts come from Open-Meteo.
+- Checking a suspicious link fetches that link's own site, without running its scripts, and asks
+  [rdap.org](https://rdap.org) when the domain was registered.
+- The internet speed test downloads and uploads test data to Cloudflare (`speed.cloudflare.com`).
+- The leaked-password check sends 5 characters of a hash to Have I Been Pwned.
+- Public MCP servers are downloaded from npm the first time an action needs them.
+- Installing an AI agent from inside Doable downloads the vendor's official program: from npm (Claude Code, Codex,
+  GitHub Copilot, OpenCode), from GitHub releases (Antigravity) or from Cursor's servers (`downloads.cursor.com`,
+  found through the ACP registry on GitHub).
+- Update checks and update downloads go to GitHub.
+
+## Reporting a problem
+
+Open an [issue](https://github.com/Brunovncs/doable/issues/new/choose). Say which action you ran, which AI you
+used and what you expected to happen. Report security problems privately, as described in [SECURITY.md](SECURITY.md).
+Want to add an action or fix something? See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License and trademarks
+
+No license has been chosen yet, so all rights are reserved for now.
+
+Doable is not affiliated with OpenAI, Google, Anthropic, GitHub, Microsoft, Cursor or OpenRouter. Their names and
+logos identify the services you can connect, and each one's terms apply to its use. Which uses each vendor allows
+is documented in [docs/decisoes.md](docs/decisoes.md) (D-014).

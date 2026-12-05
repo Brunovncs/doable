@@ -3,7 +3,7 @@ import { desktop } from "@/agent/bridge";
 import { Button } from "@/components/arc/button/button";
 import { Switch } from "@/components/arc/switch/switch";
 import { TitleWithInfo } from "@/components/InfoTip";
-import { useStore } from "@/state/context";
+import { useDispatch, useStoreSelector } from "@/state/context";
 import page from "@/pages/page.module.css";
 import { canCheck, checkForUpdate, downloadUpdate, installUpdate, useAppVersion, useUpdateState, type UpdateState } from "./updater";
 import styles from "./UpdateSettings.module.css";
@@ -31,7 +31,8 @@ function statusLine(state: UpdateState, version: string | null): string {
 
 /** Seção "Atualizações" das configurações. */
 export function UpdateSettings() {
-  const { state: app, dispatch } = useStore();
+  const checkUpdates = useStoreSelector(s => s.settings.checkUpdates);
+  const dispatch = useDispatch();
   const state = useUpdateState();
   const { version } = useAppVersion();
   if (!desktop) return null;
@@ -42,7 +43,7 @@ export function UpdateSettings() {
         id="updates"
         className={page.sectionTitle}
         title="Atualizações"
-        info="O Doable pergunta ao GitHub se há versão nova ao abrir e a cada 30 minutos. Nada sobre você é enviado. As atualizações são assinadas: o app só instala o que o Doable publicou."
+        info="O Doable procura versão nova ao abrir e a cada 30 minutos, sem enviar nada sobre você. Só instala atualizações assinadas pelo Doable."
       />
       <div className={page.group}>
         <div className={page.row}>
@@ -50,7 +51,7 @@ export function UpdateSettings() {
             <span className={page.rowTitle}>Procurar atualizações</span>
             <span className={page.rowDetail}>{statusLine(state, version)}</span>
           </div>
-          <Switch checked={app.settings.checkUpdates} onCheckedChange={checkUpdates => dispatch({ type: "updateSettings", settings: { checkUpdates } })} aria-label="Procurar atualizações" />
+          <Switch checked={checkUpdates} onCheckedChange={on => dispatch({ type: "updateSettings", settings: { checkUpdates: on } })} aria-label="Procurar atualizações" />
         </div>
         {state.status === "available" && state.notes && (
           <div className={page.row}>

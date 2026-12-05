@@ -1,23 +1,27 @@
-import { ArrowLeft, BadgeCheck, Check, Server } from "lucide-react";
+import { openLink } from "@/agent/bridge";
+import { ArrowLeft, BadgeCheck, Ban, Check, Server } from "lucide-react";
 import { ActionIcon } from "@/components/ActionIcon";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import { TitleWithInfo } from "@/components/InfoTip";
+import { PromptBlock } from "@/components/PromptBlock";
+import { TechDetails } from "@/components/TechDetails";
 import { Alert } from "@/components/arc/alert/alert";
 import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
-import { CodeBlock } from "@/components/arc/code-block/code-block";
-import { ConfirmMorph } from "@/components/arc/confirm-morph/confirm-morph";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
-import { actionById, categoryById, mcpById } from "@/data/catalog";
+import { actionById, categoryById, mcpById, needsNode } from "@/data/catalog";
 import { buildPrompt, installLine } from "@/data/prompt";
 import type { Mcp } from "@/data/types";
 import { href, navigate } from "@/lib/router";
 import { useCommands } from "@/state/commands";
-import { useStore } from "@/state/context";
+import { useDispatch, useStoreSelector } from "@/state/context";
 import page from "./page.module.css";
 import styles from "./ActionDetail.module.css";
 
 export function ActionDetail({ id }: { id: string }) {
-  const { state, dispatch } = useStore();
+  const installed = useStoreSelector(s => s.installed);
+  const installedMcps = useStoreSelector(s => s.installedMcps);
+  const dispatch = useDispatch();
   const { runAction } = useCommands();
   const action = actionById.get(id);
 
@@ -25,26 +29,28 @@ export function ActionDetail({ id }: { id: string }) {
     return (
       <EmptyState
         title="Ação não encontrada"
-        description="Ela pode ter sido removida do marketplace."
+        description="Ela pode ter sido removida da loja."
         action={
           <Button variant="secondary" onClick={() => navigate({ name: "marketplace", tab: "acoes" })}>
-            Voltar ao marketplace
+            Voltar à loja
           </Button>
         }
       />
     );
   }
 
-  const entry = state.installed[action.id];
+  const entry = installed[action.id];
   const servers = action.mcps.map(m => mcpById.get(m)).filter((m): m is Mcp => Boolean(m));
   const unverified = servers.filter(m => !m.verified);
+  // Mudar sem confirmação vale para todas; some quando a própria ação já promete algo mais forte (não muda nada).
+  const never = action.never.some(item => /^(Mudar|Apagar|Criar)/.test(item)) ? action.never : ["Mudar ou apagar algo sem a sua confirmação", ...action.never];
 
   return (
     <div className={page.stack}>
       <div className={styles.top}>
         <a className={page.back} href={href({ name: "marketplace", tab: "acoes" })}>
           <ArrowLeft size={16} strokeWidth={1.75} aria-hidden="true" />
-          Marketplace
+          Loja
         </a>
         <header className={styles.header}>
           <ActionIcon name={action.icon} size={24} className={styles.icon} />
@@ -63,57 +69,82 @@ export function ActionDetail({ id }: { id: string }) {
             {entry ? (
               <>
                 <Button onClick={() => runAction(action.id)} disabled={!entry.enabled}>
-                  Executar
+                  Começar
                 </Button>
-                <ConfirmMorph
-                  label="Desinstalar"
-                  prompt="Desinstalar esta ação?"
-                  confirmLabel="Desinstalar"
-                  cancelLabel="Cancelar"
-                  doneLabel="Desinstalada"
+                <ConfirmButton
+                  label="Remover"
+                  prompt="Remover das suas ações?"
+                  confirmLabel="Remover"
+                  doneLabel="Removida"
                   onConfirm={() => dispatch({ type: "uninstall", id: action.id })}
                 />
               </>
             ) : (
-              <Button onClick={() => dispatch({ type: "install", ids: [action.id] })}>Instalar</Button>
+              <Button onClick={() => dispatch({ type: "install", ids: [action.id] })}>Adicionar</Button>
             )}
           </div>
         </header>
-        {entry && !entry.enabled && <p className={page.sectionHint}>Esta ação está desativada. Ative em Minhas ações para executar.</p>}
+        {entry && !entry.enabled && <p className={page.sectionHint}>Esta ação está desativada. Ative em Minhas ações para usar.</p>}
       </div>
 
       <p className={styles.description}>{action.description}</p>
 
-      {unverified.length > 0 && (
-        <Alert tone="warning" title="Esta ação usa MCPs da comunidade">
-          O agente vai instalar {unverified.map(m => m.name).join(" e ")}, que o Doable não revisou. Confira o comando de instalação abaixo antes de executar.
+      {needsNode(action) && (
+        <Alert tone="info" title="Precisa do Node.js">
+          Algumas ferramentas desta ação rodam com o Node.js, um programa gratuito. Se ele não estiver no seu computador, a conversa avisa e diz
+          qual versão instalar.{" "}
+          <Button variant="ghost" size="sm" onClick={() => openLink("https://nodejs.org/pt-br/download")}>
+            Baixar o Node.js
+          </Button>
         </Alert>
       )}
 
-      <section className={page.section} aria-labelledby="access">
-        <TitleWithInfo
-          id="access"
-          className={page.sectionTitle}
-          title="O que esta ação acessa"
-          info="O agente pede sua confirmação antes de alterar, apagar ou enviar qualquer coisa."
-        />
-        <ul className={styles.access}>
-          {action.access.map(item => (
-            <li key={item}>
-              <Check size={16} strokeWidth={1.75} className={styles.check} aria-hidden="true" />
-              {item}
-            </li>
-          ))}
-        </ul>
-      </section>
+      {unverified.length > 0 && (
+        <Alert tone="warning" title="Esta ação usa ferramentas da comunidade">
+          A IA vai usar {unverified.map(m => m.name).join(" e ")}, que o Doable não revisou. Confira os detalhes técnicos abaixo antes de começar.
+        </Alert>
+      )}
 
-      <section className={page.section} aria-labelledby="mcps">
-        <h2 id="mcps" className={page.sectionTitle}>
-          MCPs que o agente instala
-        </h2>
+      <div className={styles.permissions}>
+        <section className={page.section} aria-labelledby="can">
+          <h2 id="can" className={page.sectionTitle}>
+            O que esta ação pode fazer
+          </h2>
+          <ul className={styles.access}>
+            {action.can.map(item => (
+              <li key={item}>
+                <Check size={16} strokeWidth={1.75} className={styles.check} aria-hidden="true" />
+                {item}
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className={page.section} aria-labelledby="never">
+          <h2 id="never" className={page.sectionTitle}>
+            O que ela nunca faz
+          </h2>
+          <ul className={styles.access}>
+            {never.map(item => (
+              <li key={item}>
+                <Ban size={16} strokeWidth={1.75} className={styles.never} aria-hidden="true" />
+                {item}
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+
+      <section className={page.section} aria-labelledby="tools">
+        <TitleWithInfo
+          id="tools"
+          className={page.sectionTitle}
+          title="Ferramentas que ela usa"
+          info="Esta ação conecta só estas ferramentas, e cada uma é preparada no primeiro uso."
+        />
         <div className={page.group}>
           {servers.map(mcp => {
-            const installed = state.installedMcps.includes(mcp.id);
+            const ready = installedMcps.includes(mcp.id);
             return (
               <div key={mcp.id} className={page.row}>
                 <Server size={20} strokeWidth={1.75} className={page.rowIcon} aria-hidden="true" />
@@ -122,20 +153,22 @@ export function ActionDetail({ id }: { id: string }) {
                     {mcp.name} <span className={styles.by}>por {mcp.publisher}</span>
                   </span>
                   <span className={page.rowDetail}>{mcp.description}</span>
-                  <code className={styles.command}>{installLine(mcp)}</code>
+                  <TechDetails>
+                    <code>{installLine(mcp)}</code>
+                  </TechDetails>
                 </div>
                 <div className={page.rowActions}>
                   {mcp.verified ? (
                     <Badge tone="info" size="sm" icon={<BadgeCheck size={12} strokeWidth={2} />}>
-                      Verificado
+                      Verificada
                     </Badge>
                   ) : (
                     <Badge tone="warning" size="sm" dot>
                       Comunidade
                     </Badge>
                   )}
-                  <Badge tone={installed ? "success" : "neutral"} size="sm">
-                    {installed ? "Já instalado" : "Instala na 1ª execução"}
+                  <Badge tone={ready ? "success" : "neutral"} size="sm">
+                    {ready ? "Pronta" : "Prepara no 1º uso"}
                   </Badge>
                 </div>
               </div>
@@ -144,10 +177,9 @@ export function ActionDetail({ id }: { id: string }) {
         </div>
       </section>
 
-      <section className={page.section} aria-labelledby="prompt">
-        <TitleWithInfo id="prompt" className={page.sectionTitle} title="O prompt deste botão" info="Clicar no botão entrega exatamente este texto ao agente." />
-        <CodeBlock code={buildPrompt(action)} filename={`${action.id}.md`} language="markdown" maxLines={14} />
-      </section>
+      <TechDetails label="Ver as instruções que a IA recebe">
+        <PromptBlock text={buildPrompt(action)} maxLines={14} />
+      </TechDetails>
     </div>
   );
 }

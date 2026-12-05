@@ -1,0 +1,49 @@
+# cargo deny check (roda no CI). Documentação: https://embarkstudios.github.io/cargo-deny/
+[graph]
+targets = ["x86_64-pc-windows-msvc"]
+all-features = false
+
+[advisories]
+# Vulnerabilidade sempre falha. Crate sem manutenção só falha quando é dependência direta (as indiretas não dá para
+# trocar daqui). Versão retirada do crates.io (yanked) só avisa.
+unmaintained = "workspace"
+yanked = "warn"
+ignore = []
+
+[licenses]
+confidence-threshold = 0.9
+allow = [
+  "0BSD",
+  "Apache-2.0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "CC0-1.0",
+  "CDLA-Permissive-2.0",
+  "ISC",
+  "MIT",
+  "MIT-0",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Unlicense",
+  "Zlib",
+  "LicenseRef-Doable",
+]
+
+# O próprio crate do Doable ainda não tem licença (todos os direitos reservados, ver README). Quando houver uma,
+# ponha no `license` do Cargo.toml e apague este bloco e o LicenseRef-Doable acima.
+[[licenses.clarify]]
+crate = "app"
+expression = "LicenseRef-Doable"
+license-files = []
+
+[bans]
+# O Tauri e o windows-rs puxam várias versões das mesmas crates; avisar é o bastante.
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

@@ -1,59 +1,36 @@
-import { useMemo, useState } from "react";
-import { ChevronRight } from "lucide-react";
 import { ActionCard } from "@/components/ActionCard";
-import { ActionIcon } from "@/components/ActionIcon";
 import { ActionTile } from "@/components/ActionTile";
-import { RunStatusBadge } from "@/components/RunStatusBadge";
+import { ModelPicker } from "@/components/agents/ModelPicker";
+import { RunList } from "@/components/RunList";
 import { Button } from "@/components/arc/button/button";
 import { ChatComposer } from "@/components/arc/chat-thread/chat-thread";
-import { ChipGroup } from "@/components/arc/chip-group/chip-group";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
-import { SearchField } from "@/components/arc/search-field/search-field";
-import { actionById, actions, categories, rankedActions } from "@/data/catalog";
+import { actionById, rankedActions } from "@/data/catalog";
 import type { Action } from "@/data/types";
-import { formatWhen, greeting } from "@/lib/format";
+import { greeting } from "@/lib/format";
 import { useClock } from "@/lib/clock";
 import { href, navigate } from "@/lib/router";
 import { useCommands } from "@/state/commands";
-import { useStore } from "@/state/context";
+import { useDispatch, useStoreSelector } from "@/state/context";
 import page from "./page.module.css";
 import styles from "./Home.module.css";
 
 const examples = ["Meu computador está lento", "Recebi uma mensagem pedindo PIX", "A internet caiu de novo"];
 
 export function Home() {
-  const { state } = useStore();
+  const favorites = useStoreSelector(s => s.favorites);
+  const installed = useStoreSelector(s => s.installed);
+  const runs = useStoreSelector(s => s.runs);
+  const name = useStoreSelector(s => s.settings.name).trim();
+  const external = useStoreSelector(s => (s.connection.mode === "external" ? s.connection.external : null));
+  const dispatch = useDispatch();
   const { askAgent } = useCommands();
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<string[]>([]);
   const { now, hour } = useClock();
 
-  const enabled = useMemo(() => actions.filter(a => state.installed[a.id]?.enabled), [state.installed]);
-  const quick = state.favorites.map(id => actionById.get(id)).filter((a): a is Action => Boolean(a && state.installed[a.id]?.enabled));
+  const quick = favorites.map(id => actionById.get(id)).filter((a): a is Action => Boolean(a && installed[a.id]?.enabled));
 
-  const filterOptions = useMemo(() => {
-    const used = new Set(enabled.map(a => a.category));
-    return [
-      ...state.customCategories.map(c => ({ value: `custom:${c.id}`, label: c.name })),
-      ...categories.filter(c => used.has(c.id)).map(c => ({ value: c.id, label: c.name })),
-    ];
-  }, [enabled, state.customCategories]);
-
-  const visible = useMemo(() => {
-    const q = query.trim().toLocaleLowerCase("pt-BR");
-    const selected = filter[0];
-    const custom = selected?.startsWith("custom:") ? state.customCategories.find(c => `custom:${c.id}` === selected) : undefined;
-    return enabled.filter(a => {
-      if (custom && !custom.actionIds.includes(a.id)) return false;
-      if (selected && !custom && a.category !== selected) return false;
-      if (!q) return true;
-      return [a.name, a.summary, ...a.tags].join(" ").toLocaleLowerCase("pt-BR").includes(q);
-    });
-  }, [enabled, query, filter, state.customCategories]);
-
-  const recommended = rankedActions.filter(a => !state.installed[a.id]).slice(0, 3);
-  const recent = state.runs.slice(0, 4);
-  const name = state.settings.name.trim();
+  const recommended = rankedActions.filter(a => !installed[a.id]).slice(0, 3);
+  const recent = runs.slice(0, 4);
 
   return (
     <div className={page.stack}>
@@ -62,10 +39,9 @@ export function Home() {
           {greeting(hour)}
           {name ? `, ${name}` : ""}. O que vamos resolver?
         </h1>
-        <p className={page.lead}>Escolha uma ação ou descreva o que você precisa. O agente instala o que for preciso e cuida do resto.</p>
         <ChatComposer
           className={styles.composer}
-          placeholder="Descreva o que você precisa resolver"
+          placeholder="Conte o que está acontecendo"
           allowAttachments={false}
           labels={{ send: "Enviar" }}
           onSend={draft => {
@@ -73,12 +49,21 @@ export function Home() {
             if (text) askAgent(text);
           }}
         />
-        <div className={styles.examples} aria-label="Exemplos">
-          {examples.map(text => (
-            <Button key={text} variant="ghost" size="sm" onClick={() => askAgent(text)}>
-              {text}
-            </Button>
-          ))}
+        <div className={styles.below}>
+          {external && (
+            <ModelPicker
+              agent={external.agent}
+              value={external.models?.[external.agent]}
+              onChange={model => dispatch({ type: "setAgentModel", agent: external.agent, model })}
+            />
+          )}
+          <div className={styles.examples} aria-label="Exemplos">
+            {examples.map(text => (
+              <Button key={text} variant="ghost" size="sm" onClick={() => askAgent(text)}>
+                {text}
+              </Button>
+            ))}
+          </div>
         </div>
       </header>
 
@@ -88,7 +73,7 @@ export function Home() {
             Acesso rápido
           </h2>
           <a className={page.link} href={href({ name: "library" })}>
-            Organizar
+            Todas as suas ações
           </a>
         </div>
         {quick.length ? (
@@ -110,33 +95,6 @@ export function Home() {
         )}
       </section>
 
-      <section className={page.section} aria-labelledby="mine">
-        <div className={page.sectionHead}>
-          <h2 id="mine" className={page.sectionTitle}>
-            Suas ações
-          </h2>
-          <SearchField wrapperClassName={styles.search} hideLabel label="Buscar nas suas ações" placeholder="Buscar nas suas ações" value={query} onValueChange={setQuery} />
-        </div>
-        {filterOptions.length > 1 && <ChipGroup label="Categorias" options={filterOptions} value={filter} onValueChange={setFilter} multiple={false} maxVisible={8} />}
-        {visible.length ? (
-          <div className={page.grid}>
-            {visible.map(action => (
-              <ActionTile key={action.id} action={action} />
-            ))}
-          </div>
-        ) : (
-          <EmptyState
-            title={enabled.length ? "Nada encontrado" : "Nenhuma ação ativa"}
-            description={enabled.length ? "Tente outra palavra ou procure no marketplace." : "Instale ações no marketplace para começar."}
-            action={
-              <Button variant="secondary" onClick={() => navigate({ name: "marketplace", tab: "acoes" })}>
-                Abrir marketplace
-              </Button>
-            }
-          />
-        )}
-      </section>
-
       {recommended.length > 0 && (
         <section className={page.section} aria-labelledby="recommended">
           <div className={page.sectionHead}>
@@ -144,7 +102,7 @@ export function Home() {
               Recomendadas para você
             </h2>
             <a className={page.link} href={href({ name: "marketplace", tab: "acoes" })}>
-              Ver marketplace
+              Ver a loja
             </a>
           </div>
           <div className={page.grid}>
@@ -167,24 +125,9 @@ export function Home() {
           )}
         </div>
         {recent.length ? (
-          <div className={page.group}>
-            {recent.map(run => {
-              const action = run.actionId ? actionById.get(run.actionId) : undefined;
-              return (
-                <a key={run.id} className={`${page.row} ${styles.runRow}`} href={href({ name: "run", id: run.id })}>
-                  <ActionIcon name={action?.icon ?? "chat"} className={page.rowIcon} />
-                  <span className={page.rowMain}>
-                    <span className={page.rowTitle}>{run.title}</span>
-                    <span className={page.rowDetail}>{formatWhen(run.startedAt, now)}</span>
-                  </span>
-                  <RunStatusBadge status={run.status} />
-                  <ChevronRight size={16} strokeWidth={1.75} className={page.rowIcon} aria-hidden="true" />
-                </a>
-              );
-            })}
-          </div>
+          <RunList runs={recent} now={now} />
         ) : (
-          <p className={page.sectionHint}>Suas execuções aparecem aqui.</p>
+          <p className={page.sectionHint}>Suas conversas aparecem aqui.</p>
         )}
       </section>
     </div>

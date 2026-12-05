@@ -8,31 +8,25 @@
   margin-top: var(--space-2);
 }
 
+/* O modelo e os exemplos, logo abaixo do campo. */
+.below {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: calc(var(--space-2) * -1);
+  /* Alinha com a borda do campo, que a Arc recua 12px. */
+  padding-inline: var(--space-3);
+}
+
 .examples {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
-  margin-top: calc(var(--space-2) * -1);
 }
 
 .quickGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: var(--space-4);
-}
-
-.search {
-  width: min(100%, 320px);
-}
-
-.runRow {
-  color: inherit;
-  text-decoration: none;
-  transition: background-color var(--duration-instant) var(--ease-standard);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .runRow:hover {
-    background: var(--surface-muted);
-  }
 }

@@ -1,11 +1,11 @@
-# Publica no repositório público de releases um release que o workflow já criou no repositório privado.
+# Copia para o repositório de releases um release que o workflow criou neste repositório (plano B, sem RELEASES_TOKEN).
 #
 #   pwsh scripts/publish-public.ps1 v0.1.0            cria Brunovncs/doable-releases se faltar e publica a versão
 #   pwsh scripts/publish-public.ps1 v0.1.0 -DryRun    só baixa os arquivos e mostra o latest.json corrigido
 #
-# O código-fonte fica privado; o repositório público só tem um README e os instaladores. É de lá que o app baixa as
-# atualizações. Quando o segredo RELEASES_TOKEN e a variável RELEASES_REPO estiverem configurados, o workflow publica
-# direto lá e este script deixa de ser necessário.
+# O código fica em Brunovncs/doable; o repositório de releases só tem um README e os instaladores, e é de lá que as
+# instalações existentes baixam as atualizações (plugins.updater.endpoints no tauri.conf.json). Com o segredo
+# RELEASES_TOKEN e a variável RELEASES_REPO configurados, o workflow publica direto lá e este script não é necessário.
 param(
     [Parameter(Mandatory)][string]$Tag,
     [string]$Source = "Brunovncs/doable",
@@ -29,8 +29,8 @@ if (-not (Test-Path $latestPath)) { throw "O release não tem latest.json." }
 Step "latest.json apontando para $Target"
 $latest = Get-Content $latestPath -Raw | ConvertFrom-Json
 foreach ($platform in $latest.platforms.PSObject.Properties) {
-    # Num repositório privado a URL é da API (.../releases/assets/<id>), sem o nome do arquivo. O arquivo certo é o
-    # que tem um .sig com exatamente a assinatura anunciada.
+    # A URL do latest.json aponta para este repositório (e, num repositório privado, para a API, sem o nome do
+    # arquivo). O arquivo certo é o que tem um .sig com exatamente a assinatura anunciada.
     $sig = $assets | Where-Object { $_.Extension -eq ".sig" -and (Get-Content $_.FullName -Raw).Trim() -eq $platform.Value.signature.Trim() } | Select-Object -First 1
     if (-not $sig) { throw "Nenhum .sig do release bate com a assinatura de $($platform.Name)." }
     $file = $sig.Name.Substring(0, $sig.Name.Length - 4)
@@ -48,7 +48,7 @@ if ($DryRun) {
 Step "Repositório público $Target"
 gh repo view $Target --json url --jq .url 2>$null
 if ($LASTEXITCODE -ne 0) {
-    gh repo create $Target --public --description "Instaladores e atualizações do Doable. O código-fonte é privado." --disable-wiki --disable-issues --add-readme
+    gh repo create $Target --public --description "Instaladores e atualizações do Doable. Código-fonte: github.com/Brunovncs/doable" --disable-wiki --disable-issues --add-readme
     if ($LASTEXITCODE -ne 0) { throw "Não consegui criar $Target." }
     $readme = @"
 # Doable

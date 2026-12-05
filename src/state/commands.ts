@@ -1,96 +1,171 @@
-import { useCallback } from "react";
-import { actionHistory, chatHistory, driveLocalRun } from "@/agent/runner";
-import { desktop } from "@/agent/bridge";
+import { chatPrompt, driveAgentRun, providedMcps, type AgentTurn } from "@/agent/agentRunner";
+import { cloudKeyInfo } from "@/agent/bridge";
+import { actionHistory, chatHistory, driveModelRun } from "@/agent/runner";
+import { agentById, agentName } from "@/data/agents";
 import { actionById } from "@/data/catalog";
-import { buildPrompt } from "@/data/prompt";
+import { byokProviders, type ByokProvider } from "@/data/connections";
+import { agentPrompt, buildPrompt } from "@/data/prompt";
 import { navigate } from "@/lib/router";
-import { actionScript, chatReply, followUpReply, uid } from "@/sim/script";
-import { useStore } from "@/state/context";
-import { describeVia, gate } from "./metering";
+import { uid } from "@/lib/uid";
+import { isReady } from "./connection";
+import { describeVia, gate, type Gate } from "./metering";
 import { canResume } from "./runMachine";
-import type { Run } from "./types";
+import { store } from "./storeRef";
+import type { ChatMessage, Connection, Run, RunEngine, RunMessage } from "./types";
 
-type Body = Pick<Run, "messages" | "queue" | "engine"> & Partial<Pick<Run, "history">>;
+type Body = Pick<Run, "messages"> & RunEngine;
 
-/** Operações de alto nível usadas pelas telas. */
+function currentAgent(connection: Connection) {
+  const id = connection.external.agent;
+  return { id, model: connection.external.models?.[id] };
+}
+
+/**
+ * O motor de uma execução nova, pelo modo de agora: o agente instalado, a IA local ou um modelo na nuvem. `gate`
+ * já conferiu que o modo está pronto, então o modelo da nuvem existe.
+ */
+function engineFor(connection: Connection, first: RunMessage, history: () => ChatMessage[], agentFirst: RunMessage): Body {
+  switch (connection.mode) {
+    case "openrouter":
+      return { engine: "cloud", provider: "openrouter", model: connection.openrouter.model!.id, messages: [first], history: history() };
+    case "byok":
+      return { engine: "cloud", provider: connection.byok!.provider, model: connection.byok!.model!.id, messages: [first], history: history() };
+    case "local":
+      return { engine: "local", messages: [first], history: history() };
+    default:
+      return { engine: "agent", messages: [agentFirst], agent: currentAgent(connection) };
+  }
+}
+
+/** Começa uma execução com o modo de agora. Se o modo não estiver pronto, a execução fica barrada com o motivo. */
+function start(base: Pick<Run, "actionId" | "title">, build: (connection: Connection) => Body, turn: AgentTurn) {
+  const { get, dispatch } = store();
+  const { connection } = get();
+  const id = uid("run");
+  const via = describeVia(connection);
+  const check = gate(connection);
+  const startedAt = Date.now();
+  if (!check.ok) {
+    // Sem motor pronto, a execução barrada guarda só a mensagem do limite; o motor registrado é o do modo escolhido.
+    dispatch({
+      type: "startRun",
+      run: { ...base, id, startedAt, status: "blocked", engine: "local", history: [], via, costNote: "Não começou", messages: [{ id: uid("limit"), kind: "limit", ...check.limit }] },
+    });
+  } else {
+    const body = build(connection);
+    dispatch({ type: "startRun", run: { ...base, id, startedAt, status: "running", via, costNote: "", ...body } });
+    if (body.engine === "agent") void driveAgentRun(id, turn);
+    else void driveModelRun(id);
+  }
+  navigate({ name: "run", id });
+}
+
+function runAction(actionId: string) {
+  const action = actionById.get(actionId);
+  if (!action) return;
+  start(
+    { actionId, title: action.name },
+    connection => engineFor(connection, promptMessage(buildPrompt(action)), () => actionHistory(action), promptMessage(agentPrompt(action, providedMcps(action)))),
+    { kind: "action" },
+  );
+}
+
+const promptMessage = (text: string): RunMessage => ({ id: uid("prompt"), kind: "prompt", text });
+
+function askAgent(text: string) {
+  const title = text.length > 60 ? `${text.slice(0, 57)}...` : text;
+  const user: RunMessage = { id: uid("user"), kind: "user", text };
+  start({ actionId: null, title }, connection => engineFor(connection, user, () => chatHistory(text), user), { kind: "text", text: chatPrompt(text) });
+}
+
+const unavailable = (title: string, detail: string): Gate => ({ ok: false, limit: { title, detail, cta: "connect", ctaLabel: "Ver as opções" } });
+
+/**
+ * Quem responde uma mensagem nova é a IA em que a conversa começou, não a escolhida agora: é ela que é conferida, e o
+ * aviso diz qual falta. `null`: a conversa usa uma chave de API de outro provedor, e falta ver no cofre se ela ainda está lá.
+ */
+function engineGate(connection: Connection, run: Run): Gate | null {
+  switch (run.engine) {
+    case "agent": {
+      if (!agentById.has(run.agent.id)) return unavailable("Esta IA saiu do Doable", "A conversa começou com uma IA que o Doable não oferece mais. Comece uma conversa nova para continuar.");
+      const name = agentName(run.agent.id);
+      // A última conferência só vale para a IA escolhida agora. Outra é conferida pelo próprio programa ao rodar, e um erro aparece na conversa.
+      if (connection.external.agent === run.agent.id && !connection.external.connected) {
+        return unavailable(`O ${name} não está conectado`, `Esta conversa começou com o ${name}. Conecte ele de novo para continuar, ou comece uma conversa nova com a IA de agora.`);
+      }
+      return { ok: true };
+    }
+    case "local":
+      return isReady(connection, "local") ? { ok: true } : unavailable("A IA local não está pronta", "Esta conversa começou com a IA local, que está sem modelo escolhido. Escolha um modelo para continuar.");
+    case "cloud":
+      if (run.provider === "openrouter") {
+        if (!connection.openrouter.connected) return unavailable("O OpenRouter foi desconectado", "Esta conversa começou com a sua conta do OpenRouter. Conecte ela de novo para continuar, ou comece uma conversa nova com a IA de agora.");
+        // O modelo é o da conversa; o teto do mês vale do mesmo jeito.
+        return gate({ ...connection, mode: "openrouter", openrouter: { ...connection.openrouter, model: { id: run.model, name: run.model } } });
+      }
+      return connection.byok?.provider === run.provider ? { ok: true } : null;
+  }
+}
+
+async function keyGate(provider: ByokProvider): Promise<Gate> {
+  try {
+    if ((await cloudKeyInfo(provider)).saved) return { ok: true };
+  } catch {
+    /* sem resposta do cofre: trata como chave ausente */
+  }
+  const label = byokProviders.find(p => p.value === provider)?.label ?? provider;
+  return unavailable(
+    `A chave de API ${label} não está mais no Doable`,
+    `Esta conversa começou com a sua chave de API ${label}, que foi removida. Coloque a chave de novo para continuar, ou comece uma conversa nova com a IA de agora.`,
+  );
+}
+
+/** Conversas esperando a resposta do cofre: um segundo envio no meio não vira duas mensagens. */
+const checking = new Set<string>();
+
+function sendFollowUp(runId: string, text: string) {
+  const { runs, connection } = store().get();
+  const run = runs.find(r => r.id === runId);
+  if (!run || !canResume(run.status) || checking.has(runId)) return;
+  const check = engineGate(connection, run);
+  if (check) {
+    continueRun(runId, text, check);
+    return;
+  }
+  if (run.engine !== "cloud" || run.provider === "openrouter") return;
+  checking.add(runId);
+  void keyGate(run.provider)
+    .then(result => continueRun(runId, text, result))
+    .finally(() => checking.delete(runId));
+}
+
+function continueRun(runId: string, text: string, check: Gate) {
+  const { get, dispatch } = store();
+  const run = get().runs.find(r => r.id === runId);
+  if (!run || !canResume(run.status)) return;
+  const message = { id: uid("user"), kind: "user" as const, text };
+  if (!check.ok) {
+    dispatch({ type: "runAppend", runId, message });
+    dispatch({ type: "runAppend", runId, message: { id: uid("limit"), kind: "limit", ...check.limit } });
+    return;
+  }
+  dispatch({ type: "runAppend", runId, message });
+  dispatch({ type: "runEvent", runId, event: "resume" });
+  if (run.engine === "agent") {
+    void driveAgentRun(runId, { kind: "text", text: chatPrompt(text) });
+    return;
+  }
+  dispatch({ type: "runPatch", runId, patch: { history: [...run.history, { role: "user", content: text }] } });
+  void driveModelRun(runId);
+}
+
+
+const commands = { runAction, askAgent, sendFollowUp };
+
+/**
+ * Operações de alto nível usadas pelas telas. Leem o estado na hora do clique, então não assinam o store: quem só
+ * usa os comandos não renderiza de novo a cada mudança.
+ */
 export function useCommands() {
-  const { state, dispatch } = useStore();
-  const { connection, installedMcps } = state;
-  /** No app desktop, o modo IA local roda um modelo de verdade; no navegador continua simulado. */
-  const live = desktop && connection.mode === "local";
-
-  const start = useCallback(
-    (base: Pick<Run, "actionId" | "title">, build: () => Body) => {
-      const id = uid("run");
-      const via = describeVia(connection);
-      const action = base.actionId ? (actionById.get(base.actionId) ?? null) : null;
-      const check = gate(connection, action);
-      if (!check.ok) {
-        dispatch({
-          type: "startRun",
-          run: { ...base, id, startedAt: Date.now(), status: "blocked", engine: "sim", via, costNote: "Não executada", queue: [], messages: [{ id: uid("limit"), kind: "limit", ...check.limit }] },
-        });
-      } else {
-        const body = build();
-        dispatch({ type: "consume", consumption: check.consumption });
-        dispatch({ type: "startRun", run: { ...base, id, startedAt: Date.now(), status: "running", via, costNote: check.costNote, ...body } });
-        if (body.engine === "local") void driveLocalRun(id);
-      }
-      navigate({ name: "run", id });
-    },
-    [connection, dispatch],
-  );
-
-  const runAction = useCallback(
-    (actionId: string) => {
-      const action = actionById.get(actionId);
-      if (!action) return;
-      start({ actionId, title: action.name }, () =>
-        live
-          ? { engine: "local", queue: [], messages: [{ id: uid("prompt"), kind: "prompt", text: buildPrompt(action) }], history: actionHistory(action) }
-          : { engine: "sim", ...actionScript(action, installedMcps, connection.mode ?? "doable") },
-      );
-    },
-    [start, live, installedMcps, connection.mode],
-  );
-
-  const askAgent = useCallback(
-    (text: string) => {
-      const title = text.length > 60 ? `${text.slice(0, 57)}...` : text;
-      const user = { id: uid("user"), kind: "user" as const, text };
-      start({ actionId: null, title }, () => (live ? { engine: "local", queue: [], messages: [user], history: chatHistory(text) } : { engine: "sim", messages: [user], queue: chatReply(text) }));
-    },
-    [start, live],
-  );
-
-  const sendFollowUp = useCallback(
-    (runId: string, text: string) => {
-      const run = state.runs.find(r => r.id === runId);
-      if (!run || !canResume(run.status)) return;
-      const history = run.engine === "local" ? run.history : undefined;
-      // Uma conversa com a IA local só continua onde o modelo roda: no app desktop.
-      if (run.engine === "local" && !(history && desktop)) return;
-      const message = { id: uid("user"), kind: "user" as const, text };
-      // Continuar a conversa também passa pelo gate: uma mensagem nova consome como um pedido no chat. Quem
-      // responde é o motor em que a execução começou, então é ele que é conferido e cobrado, não o modo de agora.
-      const check = gate(history ? { ...connection, mode: "local" } : connection, null);
-      if (!check.ok) {
-        dispatch({ type: "runAppend", runId, message });
-        dispatch({ type: "runAppend", runId, message: { id: uid("limit"), kind: "limit", ...check.limit } });
-        return;
-      }
-      dispatch({ type: "consume", consumption: check.consumption });
-      if (history) {
-        dispatch({ type: "runAppend", runId, message });
-        dispatch({ type: "runEvent", runId, event: "resume" });
-        dispatch({ type: "runPatch", runId, patch: { history: [...history, { role: "user", content: text }] } });
-        void driveLocalRun(runId);
-        return;
-      }
-      dispatch({ type: "followUp", runId, message, queue: followUpReply(text) });
-    },
-    [dispatch, state.runs, connection],
-  );
-
-  return { runAction, askAgent, sendFollowUp };
+  return commands;
 }

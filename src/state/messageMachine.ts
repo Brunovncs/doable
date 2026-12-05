@@ -1,10 +1,10 @@
 import type { Tone } from "@/data/types";
-import type { RunMessage, ToolTrace } from "./types";
+import type { RunMessage, StepStatus, ToolTrace } from "./types";
 
 /**
  * O ciclo de vida de cada mensagem da conversa que tem um. Só uma mensagem aberta muda, e só para a frente:
  *
- *   step      running --stepDone--> done        running --stepFailed--> error
+ *   step      running --stepDone--> done        running --stepFailed--> error   running --close--> (conforme o fim)
  *   thinking  running --thinkingText--> running  running --thinkingDone--> done
  *   agent     streaming --agentText--> streaming  streaming --agentDone--> parado
  *   approval  pending --approvalAnswered--> approved | denied
@@ -22,11 +22,11 @@ export type MessageEvent =
   | { type: "approvalAnswered"; approved: boolean }
   | { type: "inputAnswered"; shown?: string; outcome?: { tone: Tone; text: string } }
   | { type: "inputCancelled" }
-  | { type: "close"; stepOutcome: "done" | "error" };
+  | { type: "close"; stepOutcome: Exclude<StepStatus, "running"> };
 
 const defined = <T extends object>(fields: T) => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as Partial<T>;
 
-export function applyMessageEvent(m: RunMessage, event: MessageEvent): RunMessage {
+function applyMessageEvent(m: RunMessage, event: MessageEvent): RunMessage {
   switch (m.kind) {
     case "step":
       if (m.status !== "running") return m;
@@ -66,6 +66,6 @@ export function patchMessage(messages: RunMessage[], messageId: string, event: M
 }
 
 /** Fecha tudo o que estava em andamento na conversa quando a execução para: nada fica girando nem piscando. */
-export function closeOpenMessages(messages: RunMessage[], stepOutcome: "done" | "error" = "done"): RunMessage[] {
+export function closeOpenMessages(messages: RunMessage[], stepOutcome: Exclude<StepStatus, "running">): RunMessage[] {
   return messages.map(m => applyMessageEvent(m, { type: "close", stepOutcome }));
 }

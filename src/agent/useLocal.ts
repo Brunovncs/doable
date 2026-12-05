@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LocalRuntimeId } from "@/data/connections";
-import { desktop, errorText, hardware, probe, type Hardware, type Probe } from "./bridge";
+import { hardware, probe, type Hardware, type Probe } from "./bridge";
+import { friendlyError } from "./errors";
 
 export type ProbeState = { status: "loading" } | { status: "ok"; probe: Probe } | { status: "error"; error: string };
 
@@ -22,7 +23,6 @@ export function useLocalProbe(runtime: LocalRuntimeId, baseUrl: string) {
   }, [runtime, baseUrl, key]);
 
   const refresh = useCallback(async (): Promise<Probe | null> => {
-    if (!desktop) return null;
     const { runtime: r, baseUrl: url, key: k } = target.current;
     const mine = (latest.current[k] ?? 0) + 1;
     latest.current[k] = mine;
@@ -34,7 +34,7 @@ export function useLocalProbe(runtime: LocalRuntimeId, baseUrl: string) {
       if (current()) setEntry({ key: k, state: { status: "ok", probe: found } });
       return found;
     } catch (error) {
-      if (current()) setEntry({ key: k, state: { status: "error", error: errorText(error) } });
+      if (current()) setEntry({ key: k, state: { status: "error", error: friendlyError(error) } });
       return null;
     }
   }, []);
@@ -50,7 +50,6 @@ export function useLocalProbe(runtime: LocalRuntimeId, baseUrl: string) {
 export function useHardware() {
   const [info, setInfo] = useState<Hardware | null>(null);
   useEffect(() => {
-    if (!desktop) return;
     let alive = true;
     hardware()
       .then(h => alive && setInfo(h))

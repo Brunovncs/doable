@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { Check, ChevronDown, Cpu, Download, FlaskConical, RefreshCw, Search } from "lucide-react";
-import { desktop, downloadModel, downloadStatus, errorText, loadModel, unloadModel, type DownloadJob, type Hardware, type LocalModel } from "@/agent/bridge";
+import { downloadModel, downloadStatus, loadModel, unloadModel, type DownloadJob, type Hardware, type LocalModel } from "@/agent/bridge";
 import { dismissRuntimeError, requestRuntimeOp, useRuntimeOp, type RuntimeOp } from "@/agent/localRuntime";
 import { testTools } from "@/agent/runner";
 import { useHardware, useLocalProbe, type ProbeState } from "@/agent/useLocal";
@@ -11,19 +11,18 @@ import { Input } from "@/components/arc/input/input";
 import { Progress } from "@/components/arc/progress/progress";
 import { RadioCards } from "@/components/arc/radio-cards/radio-cards";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
-import { Select } from "@/components/arc/select/select";
 import { Switch } from "@/components/arc/switch/switch";
 import { TextShimmer } from "@/components/arc/text-shimmer/text-shimmer";
 import { InfoTip, TitleWithInfo } from "@/components/InfoTip";
 import type { LocalRuntimeId } from "@/data/connections";
 import { contextOptions, fitFor, localById, localRuntimes, recommendedModels, temperatureOptions, turnOptions, type RecommendedModel } from "@/data/local";
 import { formatGb, formatSize } from "@/lib/format";
-import { useFakeAsync } from "@/lib/useFakeAsync";
 import { useStore } from "@/state/context";
 import { isActive } from "@/state/runMachine";
 import type { LocalConfig } from "@/state/types";
 import page from "@/pages/page.module.css";
 import styles from "./LocalSetup.module.css";
+import { friendlyError } from "@/agent/errors";
 
 const formatContext = (n: number) => `${Math.round(n / 1024).toLocaleString("pt-BR")} mil`;
 
@@ -52,8 +51,6 @@ export function LocalSetup({ onDone }: { onDone?: () => void }) {
   const selected = models.find(m => m.id === local.model);
   // Descarregar o modelo no meio de uma execução derrubaria a resposta que está sendo gerada.
   const inUse = state.runs.some(r => r.engine === "local" && isActive(r.status));
-
-  if (!desktop) return <BrowserLocalSetup onDone={onDone} />;
 
   const vram = hw?.gpus[0]?.vramBytes ?? 0;
   const ram = hw?.ramTotal ?? 0;
@@ -91,7 +88,7 @@ export function LocalSetup({ onDone }: { onDone?: () => void }) {
             id="local-models"
             className={styles.subtitle}
             title="Modelos baixados"
-            info="Escolha o modelo que vai rodar as ações. O Doable carrega o modelo na memória sozinho quando você roda uma ação."
+            info="O Doable carrega o modelo na memória sozinho quando você roda uma ação."
           />
           {models.length ? (
             <div className={page.group}>
@@ -284,7 +281,7 @@ function ModelRow({
       <div className={page.rowActions}>
         {advanced &&
           (model.loaded ? (
-            <Button variant="ghost" size="sm" loading={doing === "unload"} disabled={busy || inUse} title={inUse ? "Há uma execução usando a IA local agora" : undefined} onClick={onUnload}>
+            <Button variant="ghost" size="sm" loading={doing === "unload"} disabled={busy || inUse} title={inUse ? "Há uma conversa usando a IA local agora" : undefined} onClick={onUnload}>
               Descarregar
             </Button>
           ) : (
@@ -316,7 +313,7 @@ function Recommended({ downloaded, vram, ram, baseUrl, onFinished }: { downloade
         id="local-recommended"
         className={styles.subtitle}
         title="Indicados para o Doable"
-        info="Modelos que sabem usar ferramentas e falam português, testados ou pesquisados em novembro de 2026. O download é feito pelo LM Studio."
+        info="Modelos que sabem usar ferramentas e falam português. O download é feito pelo LM Studio."
       />
       <div className={page.group}>
         {missing.map(r => (
@@ -373,7 +370,7 @@ function RecommendedRow({ model, vram, ram, baseUrl, onFinished }: { model: Reco
         const job = await downloadStatus(baseUrl, jobId);
         if (!stopped) send({ type: "job", job });
       } catch (e) {
-        if (!stopped) send({ type: "error", error: errorText(e) });
+        if (!stopped) send({ type: "error", error: friendlyError(e) });
       } finally {
         inFlight = false;
       }
@@ -398,7 +395,7 @@ function RecommendedRow({ model, vram, ram, baseUrl, onFinished }: { model: Reco
     try {
       send({ type: "job", job: await downloadModel(baseUrl, model.download) });
     } catch (e) {
-      send({ type: "error", error: errorText(e) });
+      send({ type: "error", error: friendlyError(e) });
     }
   };
 
@@ -463,8 +460,7 @@ export function LocalBehavior() {
             <span className={page.rowDetail}>{local.reasoning ? "Mais lento, às vezes mais cuidadoso" : "Desligado: respostas bem mais rápidas"}</span>
           </div>
           <InfoTip label="Sobre o raciocínio">
-            No teste do Doable com o Qwen3.6, a ação Analisar meu PC levou 58 s com raciocínio e 11 s sem, chamando as mesmas ferramentas. Para botões com passos claros, sem
-            raciocínio costuma bastar.
+            Para botões com passos claros, sem raciocínio costuma bastar: com o Qwen3.6, Analisar meu PC levou 11 s em vez de 58 s, com as mesmas ferramentas.
           </InfoTip>
           <Switch checked={local.reasoning} onCheckedChange={reasoning => update({ reasoning })} aria-label="Pensar antes de responder" />
         </div>
@@ -494,7 +490,7 @@ export function LocalBehavior() {
         </div>
         <div className={`${page.row} ${styles.controlRow}`}>
           <div className={page.rowMain}>
-            <span className={page.rowTitle}>Limite de voltas por execução</span>
+            <span className={page.rowTitle}>Limite de voltas por conversa</span>
             <span className={page.rowDetail}>Cada volta é uma resposta do modelo</span>
           </div>
           <SegmentedControl label="Limite de voltas" options={turnOptions} value={String(local.maxTurns)} onValueChange={v => update({ maxTurns: Number(v) })} />
@@ -566,66 +562,6 @@ function AdvancedAddress({ value, defaultUrl, onSave }: { value: string; default
         >
           Voltar ao padrão
         </button>
-      )}
-    </div>
-  );
-}
-
-/** No navegador não há como falar com o programa local: a detecção continua simulada. */
-function BrowserLocalSetup({ onDone }: { onDone?: () => void }) {
-  const { state, dispatch, local, update } = useLocal();
-  const active = state.connection.mode === "local";
-  const runtime = localById.get(local.runtime) ?? localRuntimes[0];
-  const detect = useFakeAsync();
-  return (
-    <div className={styles.panel}>
-      <TitleWithInfo as="h3" className={styles.title} title="IA local" info="No app desktop o Doable fala com o LM Studio ou o Ollama de verdade. No navegador, esta tela é uma simulação." />
-      <Alert tone="info" title="Simulação no navegador">
-        Abra o app desktop do Doable para usar a IA local de verdade.
-      </Alert>
-      <RadioCards
-        aria-label="Programa de IA local"
-        layout="list"
-        value={local.runtime}
-        onValueChange={v => {
-          detect.cancel();
-          const next = localById.get(v as LocalRuntimeId)!;
-          update({ runtime: next.id, baseUrl: next.defaultUrl });
-        }}
-        options={localRuntimes.map(r => ({ value: r.id, label: r.name, description: r.requires }))}
-      />
-      {local.detected ? (
-        <>
-          <div className={styles.field}>
-            <Select
-              label="Modelo"
-              placeholder="Escolha um modelo"
-              options={runtime.sampleModels.map(m => ({ value: m, label: m }))}
-              value={local.model ?? undefined}
-              onValueChange={model => update({ model, modelName: model })}
-            />
-          </div>
-          <div className={styles.actions}>
-            {!active && (
-              <Button
-                disabled={!local.model}
-                onClick={() => {
-                  dispatch({ type: "activateMode", mode: "local" });
-                  onDone?.();
-                }}
-              >
-                Usar a IA local
-              </Button>
-            )}
-          </div>
-        </>
-      ) : (
-        <div className={styles.actions}>
-          <Button variant="secondary" loading={detect.pending} onClick={() => detect.run(() => update({ detected: true, model: runtime.sampleModels[0], modelName: runtime.sampleModels[0] }))}>
-            <Search size={16} strokeWidth={1.75} aria-hidden="true" />
-            Procurar o {runtime.name}
-          </Button>
-        </div>
       )}
     </div>
   );

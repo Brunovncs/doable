@@ -1,0 +1,56 @@
+name: Pedido de ação · Action request
+description: Uma tarefa que você gostaria de resolver com um botão. · A task you'd like to get done with one button.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Escreva em português ou em inglês. · Write in Portuguese or English.
+
+        Uma ação é um botão que pede à sua IA uma tarefa no seu computador, com as ferramentas certas e pedindo
+        confirmação antes de mudar qualquer coisa. Veja as que já existem na Loja do app.
+        An action is a button that asks your AI to do a task on your computer, with the right tools, asking before
+        anything changes. See the existing ones in the app's Loja (store).
+  - type: input
+    id: name
+    attributes:
+      label: Nome da ação · Action name
+      description: Como você falaria com um amigo. · The way you'd say it to a friend.
+      placeholder: "Por que minha impressora não imprime?"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Que problema ela resolve · What problem it solves
+      description: |
+        Quando você precisou disso e o que fez na época.
+        When you needed it and what you did at the time.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: O que você espera ver no fim · What you expect at the end
+      description: |
+        Uma resposta, um gráfico, um arquivo, uma mudança no Windows...
+        An answer, a chart, a file, a change in Windows...
+    validations:
+      required: true
+  - type: dropdown
+    id: changes
+    attributes:
+      label: Ela precisa mudar algo no computador? · Does it need to change anything on the computer?
+      options:
+        - Não, só ler e explicar · No, only read and explain
+        - Sim, com confirmação · Yes, after I confirm
+        - Não sei · Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: tools
+    attributes:
+      label: Sites, programas ou ferramentas envolvidos (opcional) · Sites, programs or tools involved (optional)
+      description: |
+        Um servidor MCP que já faz isso, um site com os dados, um programa do Windows.
+        An MCP server that already does it, a website with the data, a Windows program.

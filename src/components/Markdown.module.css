@@ -11,7 +11,10 @@
 }
 
 .heading {
+  font-family: inherit;
+  font-size: inherit;
   font-weight: 500;
+  line-height: inherit;
 }
 
 .list {

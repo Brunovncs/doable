@@ -28,18 +28,3 @@
   color: var(--text-muted);
   font-weight: 400;
 }
-
-.command {
-  width: fit-content;
-  max-width: 100%;
-  margin-top: var(--space-1);
-  padding: 2px 8px;
-  overflow: hidden;
-  border-radius: 8px;
-  background: var(--surface-muted);
-  color: var(--text-secondary);
-  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
-  font-size: var(--text-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}

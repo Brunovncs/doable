@@ -9,11 +9,19 @@ export type Route =
   | { name: "library" }
   | { name: "history" }
   | { name: "settings" }
-  | { name: "connect" }
-  | { name: "plans" };
+  | { name: "connect" };
+
+/** Um trecho malformado ("%E0") faz `decodeURIComponent` lançar e derrubaria a tela inteira: fica como veio. */
+function decode(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
 
 export function parse(hash: string): Route {
-  const [first = "", second = ""] = hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
+  const [first = "", second = ""] = hash.replace(/^#\/?/, "").split("/").map(decode);
   switch (first) {
     case "marketplace":
       return { name: "marketplace", tab: second === "colecoes" || second === "mcps" ? second : "acoes" };
@@ -31,8 +39,9 @@ export function parse(hash: string): Route {
       return { name: "settings" };
     case "conectar":
       return { name: "connect" };
+    // Os planos do Doable saíram; um link antigo cai nas opções.
     case "planos":
-      return { name: "plans" };
+      return { name: "connect" };
     default:
       return { name: "home" };
   }
@@ -58,8 +67,6 @@ export function href(route: Route): string {
       return "#/configuracoes";
     case "connect":
       return "#/conectar";
-    case "plans":
-      return "#/planos";
   }
 }
 

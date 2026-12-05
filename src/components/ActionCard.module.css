@@ -61,13 +61,6 @@
   color: var(--accent);
 }
 
-.stats {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-variant-numeric: tabular-nums;
-}
-
 .footer {
   display: flex;
   margin-top: auto;

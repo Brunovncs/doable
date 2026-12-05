@@ -32,6 +32,13 @@ impl LocalAi {
         Self { http, cancels: Mutex::new(HashMap::new()), next_request: std::sync::atomic::AtomicU64::new(1) }
     }
 
+    /// Registra um pedido da execução e devolve o aviso de cancelamento com a guarda que o tira da lista no fim.
+    /// A IA na nuvem (cloud.rs) usa o mesmo registro, para que `local_cancel` pare qualquer pedido da execução.
+    pub(crate) fn track(&self, run_id: &str) -> (CancelGuard<'_>, Arc<Notify>) {
+        let (id, cancel) = self.register(run_id);
+        (CancelGuard { ai: self, run_id: run_id.to_owned(), id }, cancel)
+    }
+
     fn register(&self, run_id: &str) -> (u64, Arc<Notify>) {
         let id = self.next_request.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let notify = Arc::new(Notify::new());
@@ -208,15 +215,16 @@ async fn probe_ollama(ai: &LocalAi, root: &str) -> Result<Vec<LocalModel>, Strin
         Ok(r) => r.json().await.unwrap_or(Value::Null),
         Err(_) => Value::Null,
     };
-    let running = running.get("models").and_then(Value::as_array).cloned().unwrap_or_default();
+    let running = running.get("models").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let models = tags.get("models").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+
+    // Os detalhes de cada modelo, alguns pedidos de cada vez (um por modelo, em sequência, demorava com muitos).
+    let pending: Vec<_> = models.iter().map(|m| ollama_show(ai, root, m)).collect();
+    let shows: Vec<Value> = futures_util::stream::iter(pending).buffered(4).collect().await;
 
     let mut out = vec![];
-    for m in tags.get("models").and_then(Value::as_array).cloned().unwrap_or_default() {
-        let Some(id) = s(&m, "name") else { continue };
-        let show: Value = match ai.http.post(format!("{root}/api/show")).json(&json!({ "model": id })).timeout(Duration::from_secs(5)).send().await {
-            Ok(r) => r.json().await.unwrap_or(Value::Null),
-            Err(_) => Value::Null,
-        };
+    for (m, show) in models.iter().zip(shows) {
+        let Some(id) = s(m, "name") else { continue };
         let caps: Vec<String> =
             show.get("capabilities").and_then(Value::as_array).map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_owned)).collect()).unwrap_or_default();
         let max_context = show
@@ -244,6 +252,15 @@ async fn probe_ollama(ai: &LocalAi, root: &str) -> Result<Vec<LocalModel>, Strin
         });
     }
     Ok(out)
+}
+
+/// `/api/show` de um modelo do `/api/tags`. `Null` se não deu para perguntar.
+async fn ollama_show(ai: &LocalAi, root: &str, model: &Value) -> Value {
+    let Some(id) = model.get("name").and_then(Value::as_str) else { return Value::Null };
+    match ai.http.post(format!("{root}/api/show")).json(&json!({ "model": id })).timeout(Duration::from_secs(5)).send().await {
+        Ok(r) => r.json().await.unwrap_or(Value::Null),
+        Err(_) => Value::Null,
+    }
 }
 
 #[tauri::command]
@@ -392,6 +409,10 @@ pub struct ToolCall {
     pub id: String,
     pub name: String,
     pub arguments: String,
+    /// `extra_content` da chamada, como veio. O Gemini 3 põe ali a assinatura do raciocínio e recusa a volta
+    /// seguinte se a mensagem do assistente não a devolver.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extra_content: Option<Value>,
 }
 
 #[derive(Debug, Serialize, Default)]
@@ -408,6 +429,8 @@ pub struct ChatOutcome {
     pub ttft_ms: Option<u64>,
     pub elapsed_ms: u64,
     pub cancelled: bool,
+    /// Custo do pedido em dólares, quando o provedor informa (o OpenRouter manda em `usage.cost`).
+    pub cost_usd: Option<f64>,
 }
 
 /// Separa as linhas `data:` de um fluxo SSE que chega em pedaços arbitrários.
@@ -417,20 +440,28 @@ pub struct SseParser {
 }
 
 impl SseParser {
+    /// Lê as linhas completas direto do buffer e descarta de uma vez o que já foi lido, sem copiar cada linha.
     pub fn push(&mut self, chunk: &[u8]) -> Vec<String> {
         self.buf.extend_from_slice(chunk);
         let mut out = vec![];
-        while let Some(pos) = self.buf.iter().position(|&b| b == b'\n') {
-            let line: Vec<u8> = self.buf.drain(..=pos).collect();
-            let line = String::from_utf8_lossy(&line);
-            let line = line.trim_end_matches(['\r', '\n']);
-            if let Some(data) = line.strip_prefix("data:") {
-                out.push(data.trim_start().to_owned());
+        let mut start = 0;
+        while let Some(len) = self.buf[start..].iter().position(|&b| b == b'\n') {
+            let mut line = &self.buf[start..start + len];
+            start += len + 1;
+            while let Some(rest) = line.strip_suffix(b"\r") {
+                line = rest;
+            }
+            if let Some(data) = line.strip_prefix(b"data:") {
+                out.push(String::from_utf8_lossy(data.trim_ascii_start()).into_owned());
             }
         }
+        self.buf.drain(..start);
         out
     }
 }
+
+/// Chamadas de ferramenta numa resposta, no máximo. As além disso são ignoradas.
+const MAX_TOOL_CALLS: usize = 128;
 
 /// Acumula os pedaços de uma resposta em streaming no formato da API compatível com OpenAI.
 #[derive(Default)]
@@ -456,6 +487,7 @@ impl Accumulator {
             self.out.prompt_tokens = u.get("prompt_tokens").and_then(Value::as_u64);
             self.out.completion_tokens = u.get("completion_tokens").and_then(Value::as_u64);
             self.out.reasoning_tokens = u.pointer("/completion_tokens_details/reasoning_tokens").and_then(Value::as_u64);
+            self.out.cost_usd = u.get("cost").and_then(Value::as_f64);
         }
         let Some(choice) = v.get("choices").and_then(Value::as_array).and_then(|c| c.first()) else { return Ok(false) };
         if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
@@ -475,14 +507,31 @@ impl Accumulator {
         }
         if let Some(calls) = delta.get("tool_calls").and_then(Value::as_array) {
             for (pos, call) in calls.iter().enumerate() {
-                let index = call.get("index").and_then(Value::as_u64).map(|i| i as usize).unwrap_or(pos);
+                let id = call.get("id").and_then(Value::as_str).filter(|id| !id.is_empty());
+                let index = match (call.get("index").and_then(Value::as_u64), id) {
+                    (Some(i), _) => i as usize,
+                    // Sem `index` (o Gemini já mandou assim), cada chamada nova chega com o seu id num pedaço próprio:
+                    // pela posição, todas cairiam na primeira.
+                    (None, Some(id)) => self.out.tool_calls.iter().position(|c| c.id == id).unwrap_or(self.out.tool_calls.len().max(pos)),
+                    // A continuação dos argumentos, sem id nem `index`, é da última chamada aberta.
+                    (None, None) if calls.len() == 1 => self.out.tool_calls.len().saturating_sub(1),
+                    (None, None) => pos,
+                };
+                // O índice vem do servidor: um `index` de 1e12 faria o app reservar memória até cair. Nenhum modelo pede
+                // tantas ferramentas de uma vez, nem pula muito à frente das que já abriu.
+                if index >= MAX_TOOL_CALLS || index > self.out.tool_calls.len() + calls.len() {
+                    continue;
+                }
                 while self.out.tool_calls.len() <= index {
                     self.out.tool_calls.push(ToolCall::default());
                     self.named.push(false);
                 }
                 let slot = &mut self.out.tool_calls[index];
-                if let Some(id) = call.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()) {
+                if let Some(id) = id {
                     slot.id = id.to_owned();
+                }
+                if let Some(extra) = call.get("extra_content").filter(|e| !e.is_null()) {
+                    slot.extra_content = Some(extra.clone());
                 }
                 if let Some(f) = call.get("function") {
                     if let Some(name) = f.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()) {
@@ -528,7 +577,7 @@ impl Accumulator {
     }
 }
 
-struct CancelGuard<'a> {
+pub(crate) struct CancelGuard<'a> {
     ai: &'a LocalAi,
     run_id: String,
     id: u64,
@@ -570,7 +619,7 @@ fn chat_body(req: &ChatRequest, with_reasoning_flag: bool) -> Value {
 /// resposta (`pump`). As duas podem ser cortadas pelo cancelamento da execução; o que não é erro nem cancelamento
 /// termina em `StreamEnd::Finished`.
 #[derive(Debug, PartialEq, Eq)]
-enum StreamEnd {
+pub(crate) enum StreamEnd {
     Finished,
     Cancelled,
 }
@@ -598,7 +647,7 @@ async fn open_stream(ai: &LocalAi, request: &ChatRequest, root: &str, cancel: &N
 
 /// Lê a resposta até o fim, mandando os pedaços para a tela no máximo a cada 60 ms. Devolve como terminou e o tempo
 /// até o primeiro token.
-async fn pump(
+pub(crate) async fn pump(
     resp: reqwest::Response,
     cancel: &Notify,
     on_event: &Channel<ChatEvent>,
@@ -720,10 +769,22 @@ mod tests {
         let out = acc.finish();
         assert_eq!(out.reasoning, "Pensando");
         assert_eq!(out.content, "Vou ver.");
-        assert_eq!(out.tool_calls, vec![ToolCall { id: "abc".into(), name: "disk_usage".into(), arguments: "{\"drive\":\"C\"}".into() }]);
+        assert_eq!(out.tool_calls, vec![ToolCall { id: "abc".into(), name: "disk_usage".into(), arguments: "{\"drive\":\"C\"}".into(), ..Default::default() }]);
         assert_eq!(out.finish_reason.as_deref(), Some("tool_calls"));
         assert_eq!((out.prompt_tokens, out.completion_tokens, out.reasoning_tokens), (Some(10), Some(5), Some(2)));
         assert!(matches!(&ev[0], ChatEvent::Tool { name, .. } if name == "disk_usage"));
+    }
+
+    /// Um `index` absurdo vindo do servidor é ignorado, sem reservar memória para ele.
+    #[test]
+    fn huge_tool_call_index_is_ignored() {
+        let mut acc = Accumulator::default();
+        let mut ev = vec![];
+        acc.feed(r#"{"choices":[{"delta":{"tool_calls":[{"index":1000000000000,"id":"x","function":{"name":"a","arguments":"{}"}}]}}]}"#, &mut ev).unwrap();
+        acc.feed(r#"{"choices":[{"delta":{"tool_calls":[{"index":500,"id":"y","function":{"name":"b"}}]}}]}"#, &mut ev).unwrap();
+        assert!(acc.out.tool_calls.is_empty() && ev.is_empty());
+        acc.feed(r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"z","function":{"name":"c"}}]}}]}"#, &mut ev).unwrap();
+        assert_eq!(acc.out.tool_calls.len(), 1);
     }
 
     #[test]

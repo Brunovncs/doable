@@ -1,22 +1,201 @@
-//! Ferramentas nativas que o agente local pode chamar.
-//!
-//! Todas só leem: nenhuma altera, apaga ou envia nada. As ferramentas que mudariam o computador continuam
-//! simuladas no front, atrás de um pedido de confirmação.
+//! Ferramentas nativas: as que o agente local chama direto (`run`, só as de leitura) e as que o Doable serve como
+//! MCP embutido (`doable --mcp <grupo>`, ver doable_mcp.rs), que também mudam coisas: mandar para a Lixeira, copiar,
+//! limpar a fila da impressora, criar um lembrete. Quem decide se uma mudança pode rodar é quem chama o MCP (a
+//! confirmação do Doable ou a do agente); aqui ficam só as travas que valem sempre, como nunca apagar de vez.
+
+mod calendar;
+mod docs;
+mod files;
+mod link;
+mod net;
+mod paths;
+mod printers;
+mod totals;
 
 use std::{
     collections::HashMap,
     net::{TcpStream, ToSocketAddrs},
     path::{Path, PathBuf},
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+use paths::{is_cloud_only, is_link, is_network, private_below, reaches_network, walk_tree};
 use serde_json::{Value, json};
 use sysinfo::{Disks, Networks, ProcessesToUpdate, System};
 
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
+const MB: f64 = 1024.0 * 1024.0;
 
 fn gb(bytes: u64) -> f64 {
     (bytes as f64 / GB * 10.0).round() / 10.0
+}
+
+fn mb(bytes: u64) -> f64 {
+    (bytes as f64 / MB * 10.0).round() / 10.0
+}
+
+pub(crate) fn home() -> PathBuf {
+    dirs::home_dir().or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from)).unwrap_or_default()
+}
+
+/// As pastas pessoais como o Windows as vê: com o backup do OneDrive ligado, Documentos e Área de Trabalho ficam
+/// dentro da pasta do OneDrive, e `home\Documents` fica vazia.
+fn user_folder(name: &str) -> PathBuf {
+    let known = match name {
+        "Downloads" => dirs::download_dir(),
+        "Desktop" => dirs::desktop_dir(),
+        "Documents" => dirs::document_dir(),
+        "Pictures" => dirs::picture_dir(),
+        "Videos" => dirs::video_dir(),
+        "Music" => dirs::audio_dir(),
+        _ => None,
+    };
+    known.unwrap_or_else(|| home().join(name))
+}
+
+/// Um caminho vindo do modelo: aceita `~` no começo, como os caminhos que as ferramentas mostram.
+fn user_path(raw: &str) -> PathBuf {
+    let raw = raw.trim().trim_matches('"');
+    if raw == "~" {
+        return home();
+    }
+    match raw.strip_prefix("~\\").or_else(|| raw.strip_prefix("~/")) {
+        Some(rest) => home().join(rest),
+        None => PathBuf::from(raw),
+    }
+}
+
+/// `canonicalize` sem o `\\?\` que o Windows põe na frente, para comparar e mostrar como a pessoa escreve.
+fn canonical(path: &Path) -> std::io::Result<PathBuf> {
+    let full = std::fs::canonicalize(path)?;
+    let text = full.to_string_lossy();
+    Ok(match text.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        Some(rest) if rest.starts_with("UNC\\") => PathBuf::from(format!(r"\\{}", &rest[4..])),
+        _ => full,
+    })
+}
+
+/// `path` é `dir` ou está dentro dela. Sem diferença de maiúsculas, como no Windows.
+fn is_within(path: &Path, dir: &Path) -> bool {
+    let norm = |p: &Path| p.to_string_lossy().replace('/', "\\").to_lowercase().trim_end_matches('\\').to_owned();
+    let (p, d) = (norm(path), norm(dir));
+    !d.is_empty() && (p == d || p.strip_prefix(&d).is_some_and(|rest| rest.starts_with('\\')))
+}
+
+/// Pastas do sistema, onde nenhuma ferramenta lê documentos nem grava.
+fn system_dirs() -> Vec<PathBuf> {
+    ["SystemRoot", "windir", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from)
+        .map(|p| canonical(&p).unwrap_or(p))
+        .collect()
+}
+
+/// Onde moram as configurações e senhas salvas dos programas (AppData, `.ssh`, `.aws`, pastas ocultas): fora do
+/// alcance das ferramentas, mesmo estando dentro da pasta do usuário. `path` já está dentro de `home`.
+fn is_private_config(path: &Path, home: &Path) -> bool {
+    private_below(path, home)
+}
+
+const NETWORK_REFUSED: &str = "Por segurança, não abro caminhos de rede (\\\\servidor\\...) nem atalhos que levam a eles: abrir um deles entrega a identidade do Windows a quem controla o servidor.";
+
+/// Um caminho que veio do modelo, conferido antes de abrir qualquer coisa: absoluto e sem passar pela rede, nem
+/// por um link que leve a ela. Devolve o caminho de verdade (`canonicalize` abre o arquivo, por isso vem depois).
+fn local_real(raw: &str) -> Result<PathBuf, String> {
+    let path = user_path(raw);
+    if !path.is_absolute() {
+        return Err(format!("Preciso do caminho completo (como C:\\Users\\... ou ~\\Documents\\...), não \"{raw}\"."));
+    }
+    if is_network(&path) || reaches_network(&path) {
+        return Err(NETWORK_REFUSED.into());
+    }
+    let real = canonical(&path).map_err(|_| format!("Não achei {}.", tidy(&path)))?;
+    // Uma unidade mapeada (Z: → \\servidor) só aparece como rede depois de resolvida.
+    if is_network(&real) {
+        return Err(NETWORK_REFUSED.into());
+    }
+    Ok(real)
+}
+
+/// Por que um lugar fica fora do alcance das ferramentas, ou `None` se pode: a pasta do usuário (fora de AppData e
+/// das pastas ocultas) e os outros discos (D:, pen drive), também fora das pastas ocultas e privadas deles.
+fn forbidden_place(real: &Path) -> Option<String> {
+    if system_dirs().iter().any(|d| is_within(real, d)) {
+        return Some(format!("pastas do sistema ({})", tidy(real)));
+    }
+    let home = canonical(&home()).unwrap_or_else(|_| home());
+    if is_within(real, &home) {
+        return is_private_config(real, &home).then(|| "AppData nem pastas ocultas: lá ficam senhas e configurações dos programas".to_owned());
+    }
+    let system_drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()).to_lowercase();
+    if real.to_string_lossy().to_lowercase().starts_with(&system_drive) {
+        return Some(format!("{} (no disco do sistema, só a sua pasta de usuário)", tidy(real)));
+    }
+    let text = real.to_string_lossy();
+    let root = text.find('\\').map(|i| &text[..=i]).unwrap_or(&text);
+    private_below(real, Path::new(root)).then(|| "pastas ocultas ou do sistema deste disco (como $RECYCLE.BIN e .ssh)".to_owned())
+}
+
+/// O caminho de verdade de um arquivo ou pasta que uma ferramenta vai ler (ver `local_real` e `forbidden_place`).
+/// Um atalho (.lnk, .url) que leva à rede também é recusado, conferido pelos bytes do atalho, sem abrir o alvo.
+fn readable(raw: &str) -> Result<PathBuf, String> {
+    let real = local_real(raw)?;
+    if let Some(why) = forbidden_place(&real) {
+        return Err(format!("Por segurança, não leio {why}."));
+    }
+    let ext = real.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if matches!(ext.as_str(), "lnk" | "url") && real.is_file() {
+        let mut bytes = vec![];
+        let read = std::fs::File::open(&real).and_then(|f| std::io::Read::read_to_end(&mut std::io::Read::take(f, 1024 * 1024), &mut bytes));
+        if read.is_err() || paths::shortcut_reaches_network(&bytes) {
+            return Err(NETWORK_REFUSED.into());
+        }
+    }
+    Ok(real)
+}
+
+/// Dias desde 1970-01-01 para (ano, mês, dia), no calendário gregoriano (algoritmo de Howard Hinnant).
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+/// O inverso de `civil_from_days`.
+fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let mp = if m > 2 { m - 3 } else { m + 9 } as i64;
+    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// A data (UTC) no formato AAAA-MM-DD.
+fn ymd(time: SystemTime) -> String {
+    let secs = time.duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let (y, m, d) = civil_from_days(secs.div_euclid(86_400));
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// Um texto cortado em `max` caracteres (nunca no meio de um).
+fn clip_chars(text: &mut String, max: usize) -> bool {
+    match text.char_indices().nth(max) {
+        Some((cut, _)) => {
+            text.truncate(cut);
+            true
+        }
+        None => false,
+    }
 }
 
 /// Troca o começo da pasta do usuário por `~`, para o modelo não precisar ver o nome da conta.
@@ -25,11 +204,24 @@ fn tidy(path: &Path) -> String {
 }
 
 fn tidy_str(text: &str) -> String {
-    let text = text.to_owned();
     match std::env::var("USERPROFILE") {
-        Ok(home) if !home.is_empty() && text.to_lowercase().starts_with(&home.to_lowercase()) => format!("~{}", &text[home.len()..]),
-        _ => text,
+        // `get` e não `[..]`: o começo pode não ser um limite de caractere (nome com acento em outra caixa).
+        Ok(home) if !home.is_empty() && text.get(..home.len()).is_some_and(|start| start.to_lowercase() == home.to_lowercase()) => {
+            format!("~{}", &text[home.len()..])
+        }
+        _ => text.to_owned(),
     }
+}
+
+/// A versão do driver como o fabricante divulga. A NVIDIA chama de "560.94" o que o Windows guarda como
+/// "32.0.15.6094" (os últimos cinco dígitos); as outras usam a versão do Windows mesmo.
+fn driver_version(gpu: &str, windows: &str) -> String {
+    let digits: String = windows.split('.').skip(2).collect();
+    if gpu.to_lowercase().contains("nvidia") && digits.len() >= 5 && digits.chars().all(|c| c.is_ascii_digit()) {
+        let last = &digits[digits.len() - 5..];
+        return format!("{}.{}", &last[..3], &last[3..]);
+    }
+    windows.to_owned()
 }
 
 pub fn pc_overview() -> Result<Value, String> {
@@ -69,6 +261,19 @@ pub fn pc_overview() -> Result<Value, String> {
 
     let total = sys.total_memory();
     let used = total.saturating_sub(sys.available_memory());
+    let video: Vec<Value> = crate::hardware::gpus()
+        .into_iter()
+        .map(|g| {
+            json!({
+                "nome": g.name,
+                "memoria_de_video_gb": gb(g.vram_bytes),
+                "memoria_compartilhada_gb": gb(g.shared_bytes),
+                // Abaixo de 1 GB próprio, a placa quase sempre é integrada ao processador e usa a memória do sistema.
+                "integrada": g.vram_bytes < 1024 * 1024 * 1024,
+                "versao_do_driver": g.driver_version.as_deref().map(|v| driver_version(&g.name, v)),
+            })
+        })
+        .collect();
     Ok(json!({
         "sistema": System::long_os_version().ok(),
         "processador": sys.cpus().first().map(|c| c.brand().trim().to_owned()),
@@ -77,6 +282,7 @@ pub fn pc_overview() -> Result<Value, String> {
         "memoria_em_uso_gb": gb(used),
         "memoria_em_uso_pct": if total > 0 { (used as f64 / total as f64 * 100.0).round() } else { 0.0 },
         "ligado_ha_horas": System::uptime().unwrap_or(0) / 3600,
+        "placas_de_video": video,
         "discos": disks,
         "programas_que_mais_usam_memoria": top,
     }))
@@ -107,8 +313,9 @@ pub fn pc_startup() -> Value {
             let enabled =
                 approved.as_ref().and_then(|a| a.get_raw_value(&name).ok()).and_then(|v| v.bytes.first().copied()).map(|b| b % 2 == 0).unwrap_or(true);
             let mut command = tidy_str(&value.to_string().replace('"', ""));
-            if command.len() > 160 {
-                command.truncate(160);
+            // Em caracteres, não em bytes: `truncate` no meio de um "ã" derrubaria a ferramenta.
+            if let Some((cut, _)) = command.char_indices().nth(160) {
+                command.truncate(cut);
             }
             items.push(json!({ "programa": name, "comando": command, "para": scope, "ativo": enabled }));
         }
@@ -139,13 +346,24 @@ pub fn pc_startup() -> Value {
     json!({ "erro": "Disponível só no Windows nesta versão." })
 }
 
+/// Um programa do Windows pelo caminho completo (%SystemRoot%), e não pelo PATH: o Windows pode estar em outro
+/// disco, e um homônimo na pasta atual ou no PATH não deve rodar no lugar.
+#[cfg(windows)]
+fn windows_exe(relative: &str) -> PathBuf {
+    std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows")).join(relative)
+}
+
+#[cfg(windows)]
+fn system32(exe: &str) -> PathBuf {
+    windows_exe(&format!(r"System32\{exe}"))
+}
+
 #[cfg(windows)]
 fn wevtutil(log: &str, query: &str, max: u32) -> Result<String, String> {
     use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let out = std::process::Command::new("wevtutil")
+    let out = std::process::Command::new(system32("wevtutil.exe"))
         .args(["qe", log, &format!("/q:{query}"), &format!("/c:{max}"), "/rd:true", "/f:xml"])
-        .creation_flags(CREATE_NO_WINDOW)
+        .creation_flags(crate::process::NO_WINDOW)
         .output()
         .map_err(|e| format!("Não consegui ler o log de eventos: {e}"))?;
     if !out.status.success() {
@@ -181,8 +399,14 @@ pub fn parse_events(xml: &str) -> Vec<(u32, String, Option<String>)> {
 
 #[cfg(windows)]
 pub fn pc_stability() -> Result<Value, String> {
-    // 90 dias em milissegundos.
-    let system = wevtutil("System", "*[System[(EventID=41 or EventID=6008 or EventID=1001) and TimeCreated[timediff(@SystemTime) <= 7776000000]]]", 300)?;
+    // 90 dias em milissegundos. 41 (Kernel-Power): o PC voltou sem ter desligado direito (travou, faltou energia,
+    // botão segurado). 6008 (EventLog): o aviso que o Windows grava ao ligar de novo depois disso, quase sempre em
+    // par com o 41. 1001: tela azul. 1074 (User32): desligamento ou reinício pedido pela pessoa ou por um programa.
+    let system = wevtutil(
+        "System",
+        "*[System[(EventID=41 or EventID=6008 or EventID=1001 or EventID=1074) and TimeCreated[timediff(@SystemTime) <= 7776000000]]]",
+        400,
+    )?;
     let events = parse_events(&system);
     let count = |id: u32| events.iter().filter(|e| e.0 == id).count();
     let dates = |id: u32| events.iter().filter(|e| e.0 == id).take(5).map(|e| e.1.clone()).collect::<Vec<_>>();
@@ -204,9 +428,11 @@ pub fn pc_stability() -> Result<Value, String> {
         "periodo": "últimos 90 dias",
         "telas_azuis": count(1001),
         "datas_telas_azuis": dates(1001),
-        "reinicios_sem_desligar_direito": count(41),
-        "desligamentos_inesperados": count(6008),
-        "datas_desligamentos": dates(41),
+        "desligamentos_inesperados": count(41),
+        "datas_desligamentos_inesperados": dates(41),
+        "avisos_de_desligamento_anterior_inesperado": count(6008),
+        "desligamentos_ou_reinicios_pedidos": count(1074),
+        "explicacao": "desligamentos_inesperados: o PC voltou sem ter desligado direito (travou, faltou energia ou o botão foi segurado). avisos_de_desligamento_anterior_inesperado: o registro que o Windows faz ao ligar depois disso, normalmente em par com o anterior (não some os dois). desligamentos_ou_reinicios_pedidos: pedidos pela pessoa ou por um programa, como o Windows Update; são normais.",
         "programas_que_mais_fecharam_com_erro_30_dias": crashes.into_iter().take(5).map(|(p, n)| json!({ "programa": p, "vezes": n })).collect::<Vec<_>>(),
     }))
 }
@@ -216,75 +442,60 @@ pub fn pc_stability() -> Result<Value, String> {
     Ok(json!({ "erro": "Disponível só no Windows nesta versão." }))
 }
 
+/// Quantos instaladores antigos o files_scan mostra, pelo caminho, dos maiores para os menores.
+const SHOWN_INSTALLERS: usize = 25;
+
+type FoundFile = (u64, PathBuf, Option<SystemTime>);
+
 struct Walk {
     bytes: u64,
     files: u64,
+    /// Arquivos que estão só na nuvem (OneDrive): aparecem com tamanho, mas não ocupam o disco.
+    cloud_bytes: u64,
     partial: bool,
-    largest: Vec<(u64, PathBuf, Option<SystemTime>)>,
-    old_installers: (u64, u64),
-}
-
-fn is_reparse(meta: &std::fs::Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        meta.file_attributes() & 0x400 != 0
-    }
-    #[cfg(not(windows))]
-    {
-        meta.file_type().is_symlink()
-    }
+    largest: Vec<FoundFile>,
+    old_installers: Vec<FoundFile>,
 }
 
 fn walk(root: &Path, budget: Duration, installers: bool) -> Walk {
-    let started = Instant::now();
-    let mut w = Walk { bytes: 0, files: 0, partial: false, largest: vec![], old_installers: (0, 0) };
-    let mut stack = vec![root.to_path_buf()];
+    let mut w = Walk { bytes: 0, files: 0, cloud_bytes: 0, partial: false, largest: vec![], old_installers: vec![] };
     let old = SystemTime::now() - Duration::from_secs(90 * 86_400);
-    while let Some(dir) = stack.pop() {
-        if started.elapsed() > budget {
-            w.partial = true;
-            break;
+    let end = walk_tree(&[root.to_path_buf()], Some(Instant::now() + budget), |e| {
+        if e.meta.is_dir() {
+            return true;
         }
-        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
-        for entry in entries.flatten() {
-            let Ok(meta) = entry.metadata() else { continue };
-            if is_reparse(&meta) {
-                continue;
-            }
-            if meta.is_dir() {
-                stack.push(entry.path());
-            } else {
-                let size = meta.len();
-                w.bytes += size;
-                w.files += 1;
-                let modified = meta.modified().ok();
-                if size > 50 * 1024 * 1024 {
-                    w.largest.push((size, entry.path(), modified));
-                }
-                if installers && modified.is_some_and(|m| m < old) {
-                    let ext = entry.path().extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-                    if matches!(ext.as_str(), "exe" | "msi" | "zip" | "rar" | "7z" | "iso") {
-                        w.old_installers.0 += 1;
-                        w.old_installers.1 += size;
-                    }
-                }
+        let size = e.meta.len();
+        if is_cloud_only(&e.meta) {
+            w.cloud_bytes += size;
+            return true;
+        }
+        w.bytes += size;
+        w.files += 1;
+        let modified = e.meta.modified().ok();
+        if size > 50 * 1024 * 1024 {
+            w.largest.push((size, e.path.clone(), modified));
+        }
+        if installers && modified.is_some_and(|m| m < old) {
+            let ext = e.path.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+            if matches!(ext.as_str(), "exe" | "msi" | "zip" | "rar" | "7z" | "iso") {
+                w.old_installers.push((size, e.path.clone(), modified));
             }
         }
-    }
+        true
+    });
+    w.partial = end.partial;
     w
 }
 
 pub fn files_scan() -> Value {
-    let home = std::env::var("USERPROFILE").map(PathBuf::from).unwrap_or_default();
     let mut folders: Vec<(&str, PathBuf)> =
-        ["Downloads", "Desktop", "Documents", "Pictures", "Videos", "Music"].into_iter().map(|n| (n, home.join(n))).collect();
+        ["Downloads", "Desktop", "Documents", "Pictures", "Videos", "Music"].into_iter().map(|n| (n, user_folder(n))).collect();
     if let Ok(temp) = std::env::var("TEMP") {
         folders.push(("Temporários (TEMP)", PathBuf::from(temp)));
     }
     let mut out = vec![];
     let mut largest = vec![];
-    let mut installers = (0, 0);
+    let mut installers = vec![];
     for (name, path) in folders {
         if !path.exists() {
             continue;
@@ -294,7 +505,14 @@ pub fn files_scan() -> Value {
             installers = w.old_installers;
         }
         largest.extend(w.largest);
-        out.push(json!({ "pasta": name, "caminho": tidy(&path), "tamanho_gb": gb(w.bytes), "arquivos": w.files, "contagem_parcial": w.partial }));
+        out.push(json!({
+            "pasta": name,
+            "caminho": tidy(&path),
+            "tamanho_gb": gb(w.bytes),
+            "arquivos": w.files,
+            "so_na_nuvem_gb": gb(w.cloud_bytes),
+            "contagem_parcial": w.partial,
+        }));
     }
     largest.sort_by_key(|f| std::cmp::Reverse(f.0));
     let now = SystemTime::now();
@@ -306,11 +524,24 @@ pub fn files_scan() -> Value {
             json!({ "arquivo": tidy(&path), "tamanho_gb": gb(size), "dias_sem_mudar": days })
         })
         .collect();
+    installers.sort_by_key(|f| std::cmp::Reverse(f.0));
+    let installer_bytes: u64 = installers.iter().map(|f| f.0).sum();
+    let shown: Vec<Value> = installers
+        .iter()
+        .take(SHOWN_INSTALLERS)
+        .map(|(size, path, modified)| json!({ "caminho": tidy(path), "tamanho_mb": mb(*size), "modificado": modified.map(ymd) }))
+        .collect();
     json!({
         "pastas": out,
         "maiores_arquivos": largest,
-        "instaladores_antigos_em_downloads": { "quantidade": installers.0, "tamanho_gb": gb(installers.1), "criterio": "exe, msi, zip, rar, 7z e iso com mais de 90 dias" },
-        "observacao": "Somente leitura: nada foi apagado.",
+        "instaladores_antigos_em_downloads": {
+            "quantidade": installers.len(),
+            "tamanho_gb": gb(installer_bytes),
+            "criterio": "exe, msi, zip, rar, 7z e iso com mais de 90 dias",
+            "arquivos": shown,
+            "mostrando": shown.len(),
+        },
+        "observacao": "Somente leitura: nada foi apagado. Os caminhos de \"arquivos\" são os de verdade; use exatamente esses. Pastas ocultas, AppData e arquivos que estão só na nuvem ficam fora das contas (o que está só na nuvem aparece em so_na_nuvem_gb e não ocupa o disco).",
     })
 }
 
@@ -364,22 +595,52 @@ pub fn net_ping() -> Value {
     json!({ "metodo": "tempo para abrir uma conexão (TCP 443), não é ping ICMP", "resultados": results })
 }
 
-pub fn run(name: &str) -> Result<Value, String> {
+/// Qualquer ferramenta dos MCPs embutidos, com os argumentos que o modelo mandou.
+pub fn run_with(name: &str, args: &Value) -> Result<Value, String> {
     match name {
         "pc_overview" => pc_overview(),
         "pc_startup" => Ok(pc_startup()),
         "pc_stability" => pc_stability(),
         "files_scan" => Ok(files_scan()),
+        "files_duplicates" => files::duplicates(args),
+        "files_to_recycle_bin" => files::to_recycle_bin(args),
+        "files_copy" => files::copy(args),
         "net_adapters" => Ok(net_adapters()),
         "net_dns" => Ok(net_dns()),
         "net_ping" => Ok(net_ping()),
+        "net_speedtest" => net::speedtest(),
+        "net_wifi" => net::wifi(),
+        "doc_list" => docs::list(args),
+        "doc_read" => docs::read(args),
+        "printer_list" => printers::list(),
+        "printer_queue" => printers::queue(args),
+        "printer_clear_queue" => printers::clear_queue(args),
+        "link_inspect" => link::inspect(args),
+        "link_visit" => link::visit(args),
+        "calendar_reminder" => calendar::reminder(args),
         _ => Err(format!("Ferramenta nativa desconhecida: {name}")),
     }
 }
 
-#[tauri::command]
-pub async fn run_native_tool(name: String) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move || run(&name)).await.map_err(|e| e.to_string())?
+/// Um cliente HTTP. O reqwest deste app vem com rustls sem provedor de criptografia; o `run` do app já instala o
+/// ring, mas as ferramentas também rodam no `--mcp` e nos testes, então garantem por conta própria.
+fn http() -> reqwest::ClientBuilder {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    reqwest::Client::builder()
+}
+
+/// Um texto obrigatório dos argumentos.
+fn arg_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
+    args[key].as_str().map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| format!("Falta o argumento \"{key}\"."))
+}
+
+/// Uma lista de textos dos argumentos (aceita também um texto só).
+fn arg_list(args: &Value, key: &str) -> Vec<String> {
+    match &args[key] {
+        Value::String(s) if !s.trim().is_empty() => vec![s.trim().to_owned()],
+        Value::Array(list) => list.iter().filter_map(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect(),
+        _ => vec![],
+    }
 }
 
 #[cfg(test)]
@@ -402,15 +663,98 @@ mod tests {
     #[ignore]
     fn print_real_tools() {
         println!("{:#?}", crate::hardware::read());
-        for name in ["pc_overview", "pc_startup", "pc_stability", "files_scan", "net_adapters", "net_dns", "net_ping"] {
+        for name in ["pc_overview", "pc_startup", "pc_stability", "files_scan", "net_adapters", "net_dns", "net_ping", "net_wifi"] {
             let t = Instant::now();
-            let out = run(name);
+            let out = run_with(name, &json!({}));
             println!("=== {name} ({} ms)\n{}", t.elapsed().as_millis(), serde_json::to_string_pretty(&out).unwrap());
         }
     }
 
+    /// As ferramentas novas de leitura, de verdade, neste computador (rede inclusa):
+    /// `cargo test --lib print_real_builtin_tools -- --ignored --nocapture`.
     #[test]
-    fn unknown_tool_is_rejected() {
-        assert!(run("files_to_recycle_bin").is_err());
+    #[ignore]
+    fn print_real_builtin_tools() {
+        let docs = user_folder("Documents");
+        let calls = [
+            ("files_duplicates", json!({})),
+            ("net_speedtest", json!({})),
+            ("net_wifi", json!({})),
+            ("doc_list", json!({})),
+            ("printer_list", json!({})),
+            ("printer_queue", json!({})),
+            ("link_inspect", json!({ "url": "gov.br" })),
+            ("link_inspect", json!({ "url": "http://xn--80ak6aa92e.com" })),
+        ];
+        for (name, args) in calls {
+            let t = Instant::now();
+            let out = run_with(name, &args);
+            println!("=== {name} {args} ({} ms)\n{}", t.elapsed().as_millis(), serde_json::to_string_pretty(&out).unwrap());
+            assert!(out.is_ok(), "{name}: {out:?}");
+        }
+        // O primeiro documento de cada tipo que a lista achar.
+        let list = run_with("doc_list", &json!({})).unwrap();
+        let mut seen = std::collections::HashSet::new();
+        for doc in list["documentos"].as_array().unwrap() {
+            let kind = doc["tipo"].as_str().unwrap().to_owned();
+            if !seen.insert(kind.clone()) {
+                continue;
+            }
+            let out = run_with("doc_read", &json!({ "arquivo": doc["caminho"], "max_linhas": 5 }));
+            let shown = out.as_ref().map(|v| {
+                let mut v = v.clone();
+                let mut text = v["texto"].as_str().unwrap_or_default().to_owned();
+                clip_chars(&mut text, 300);
+                v["texto"] = json!(text);
+                v
+            });
+            println!("=== doc_read {kind} {}\n{}", doc["caminho"], serde_json::to_string_pretty(&shown).unwrap());
+        }
+        println!("Documentos: {}", tidy(&docs));
+    }
+
+    #[test]
+    fn dates() {
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        assert_eq!(civil_from_days(days_from_civil(2024, 2, 29)), (2024, 2, 29));
+        assert_eq!(days_from_civil(2026, 12, 4) - days_from_civil(2026, 1, 1), 337);
+        assert_eq!(ymd(UNIX_EPOCH + Duration::from_secs(86_400 * 365)), "1971-01-01");
+    }
+
+    #[test]
+    fn paths() {
+        assert!(is_within(Path::new(r"C:\Users\Ana\Docs\a.txt"), Path::new(r"c:\users\ana")));
+        assert!(is_within(Path::new(r"C:\Users\Ana"), Path::new(r"C:\Users\Ana\")));
+        assert!(!is_within(Path::new(r"C:\Users\Anabela\a.txt"), Path::new(r"C:\Users\Ana")));
+        let home = Path::new(r"C:\Users\Ana");
+        assert!(is_private_config(Path::new(r"C:\Users\Ana\AppData\Roaming\x.json"), home));
+        assert!(is_private_config(Path::new(r"C:\Users\Ana\.ssh\id_rsa"), home));
+        assert!(!is_private_config(Path::new(r"C:\Users\Ana\Documents\nota.txt"), home));
+        assert_eq!(user_path("~\\Downloads\\a.pdf"), home_join(&["Downloads", "a.pdf"]));
+        assert!(readable(r"C:\Windows\win.ini").is_err());
+        assert!(readable(r"\\servidor\pasta\a.txt").unwrap_err().contains("rede"));
+        assert!(readable("//servidor/pasta/a.txt").unwrap_err().contains("rede"));
+        assert!(readable(r"\\?\UNC\servidor\pasta\a.txt").unwrap_err().contains("rede"));
+        assert!(readable("relativo.txt").is_err());
+        assert!(readable("~/.ssh/id_rsa").is_err());
+        // Em outro disco também valem as pastas privadas.
+        if std::env::var("SystemDrive").is_ok_and(|d| d.eq_ignore_ascii_case("C:")) {
+            assert!(forbidden_place(Path::new(r"D:\$RECYCLE.BIN\S-1-5\a.txt")).is_some());
+            assert!(forbidden_place(Path::new(r"E:\Backup\.ssh\id_rsa")).is_some());
+            assert!(forbidden_place(Path::new(r"E:\System Volume Information\x")).is_some());
+            assert!(forbidden_place(Path::new(r"E:\Fotos\2024\a.jpg")).is_none());
+            assert!(forbidden_place(Path::new(r"C:\Temp\a.txt")).is_some());
+        }
+    }
+
+    #[test]
+    fn driver_versions() {
+        assert_eq!(driver_version("NVIDIA GeForce RTX 4060", "32.0.15.6094"), "560.94");
+        assert_eq!(driver_version("AMD Radeon RX 7600", "31.0.24027.1012"), "31.0.24027.1012");
+        assert_eq!(driver_version("NVIDIA GeForce GT 710", "lixo"), "lixo");
+    }
+
+    fn home_join(parts: &[&str]) -> PathBuf {
+        parts.iter().fold(home(), |p, part| p.join(part))
     }
 }

@@ -35,27 +35,8 @@
   max-width: 420px;
 }
 
-.consent {
-  display: grid;
-  gap: var(--space-5);
-}
-
-.list {
-  display: grid;
-  gap: var(--space-2);
+.note {
   margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.list li {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+  color: var(--text-secondary);
   font-size: var(--text-sm);
-}
-
-.list svg {
-  flex: none;
-  color: var(--accent);
 }

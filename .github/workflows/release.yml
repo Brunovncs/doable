@@ -1,13 +1,18 @@
 name: Release
 
-# Uma tag vX.Y.Z publica o release. Rodar à mão (workflow_dispatch) só compila e guarda o instalador como artefato.
+# Uma tag vX.Y.Z publica o release, depois de passar pelos mesmos portões do CI. Uma tag com hífen (v0.3.0-beta.1)
+# vira pré-lançamento: não é o "latest" do GitHub e não leva latest.json, então o updater de quem já instalou não a
+# vê. Rodar à mão (workflow_dispatch) passa pelos portões e só compila, guardando o instalador como artefato.
 #
 # Segredos:
-#   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD  assinam as atualizações (chave em ~/.tauri/doable.key)
-#   RELEASES_TOKEN (opcional)  token com acesso ao repositório público de releases
-# Variável:
-#   RELEASES_REPO (opcional)  repositório público onde o release é publicado. O código é privado, e o app só
-#                             consegue baixar atualizações de um lugar público. Sem ela, publica neste repositório.
+#   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD  assinam as atualizações. Só o passo que compila e
+#                                                                   assina os recebe.
+#   RELEASES_TOKEN (opcional)  token com acesso ao repositório de releases
+# Variáveis:
+#   RELEASES_REPO (opcional)  repositório onde o release é publicado. As instalações existentes procuram atualização em
+#                             Brunovncs/doable-releases (plugins.updater.endpoints no tauri.conf.json), então os
+#                             releases continuam lá. Sem ela, publica neste repositório.
+#   RELEASE_DRAFT (opcional)  "true" cria o release como rascunho, para conferir antes de publicar à mão.
 
 on:
   push:
@@ -22,6 +27,10 @@ permissions:
   contents: read
 
 jobs:
+  checks:
+    name: Portões do CI
+    uses: ./.github/workflows/ci.yml
+
   version:
     name: Tag, versões e CHANGELOG batem
     if: github.event_name == 'push'
@@ -32,19 +41,24 @@ jobs:
 
   windows:
     name: Instalador Windows
-    needs: version
-    if: always() && (needs.version.result == 'success' || needs.version.result == 'skipped')
+    needs: [checks, version]
+    if: >-
+      always() && needs.checks.result == 'success' &&
+      (needs.version.result == 'success' || needs.version.result == 'skipped')
     runs-on: windows-latest
     permissions:
       contents: write
+    env:
+      PRERELEASE: ${{ contains(github.ref_name, '-') }}
+      DRAFT: ${{ vars.RELEASE_DRAFT == 'true' }}
+      TARGET_REPO: ${{ github.repository_owner }}/${{ vars.RELEASES_REPO || github.event.repository.name }}
     steps:
-      # Falha em segundos, antes de compilar, se o token do repositório público estiver vazio ou sem acesso.
-      - name: Token do repositório público
+      # Falha em segundos, antes de compilar, se o token do repositório de releases estiver vazio ou sem acesso.
+      - name: Token do repositório de releases
         if: vars.RELEASES_REPO != ''
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-          TARGET: ${{ github.repository_owner }}/${{ vars.RELEASES_REPO }}
         run: |
           if [ -z "$GH_TOKEN" ]; then echo "::error::RELEASES_TOKEN está vazio."; exit 1; fi
           if [[ ! "$GH_TOKEN" =~ ^(github_pat_|ghp_)[A-Za-z0-9_]+$ ]]; then
@@ -58,19 +72,25 @@ jobs:
             echo "::error::RELEASES_TOKEN tem ${#GH_TOKEN} caracteres e parece $kind. Crie um token fine-grained (github_pat_...)."
             exit 1
           fi
-          if ! gh api "repos/$TARGET" --jq .full_name > /dev/null; then echo "::error::RELEASES_TOKEN não acessa $TARGET."; exit 1; fi
-          if ! gh api "repos/$TARGET/releases?per_page=1" --jq length > /dev/null; then echo "::error::RELEASES_TOKEN não lê os releases de $TARGET."; exit 1; fi
-          echo "Token ok para $TARGET."
+          if ! gh api "repos/$TARGET_REPO" --jq .full_name > /dev/null; then echo "::error::RELEASES_TOKEN não acessa $TARGET_REPO."; exit 1; fi
+          if ! gh api "repos/$TARGET_REPO/releases?per_page=1" --jq length > /dev/null; then echo "::error::RELEASES_TOKEN não lê os releases de $TARGET_REPO."; exit 1; fi
+          echo "Token ok para $TARGET_REPO."
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Toolchain
+      # O front compila aqui, sem a chave no ambiente: um script de uma dependência npm não tem como lê-la. O passo do
+      # Tauri recebe um --config que apaga o beforeBuildCommand, para não rodar o "npm run build" de novo com a chave.
+      - name: Front (sem a chave de assinatura)
+        shell: bash
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          npm run build
+          echo '{"build":{"beforeBuildCommand":null}}' > "$RUNNER_TEMP/release.conf.json"
+          echo "TAURI_EXTRA_CONFIG=$(cygpath -m "$RUNNER_TEMP/release.conf.json")" >> "$GITHUB_ENV"
+      - name: Toolchain (versão do rust-toolchain.toml)
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
           workspaces: src-tauri
@@ -80,27 +100,58 @@ jobs:
         if: github.event_name == 'push'
         shell: bash
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          awk -v v="$version" '$0 == "## " v {found=1; next} /^## / {found=0} found' CHANGELOG.md > notes.md
+          node scripts/version.mjs notes "$GITHUB_REF_NAME" > notes.md
           {
             echo "body<<DOABLE_NOTES"
             cat notes.md
             echo "DOABLE_NOTES"
           } >> "$GITHUB_OUTPUT"
+      # Risco que sobra: aqui o Cargo ainda compila as dependências Rust, e os build scripts (build.rs) e as macros
+      # procedurais delas rodam com a chave no ambiente. O --locked prende as versões do Cargo.lock revisado e o
+      # cargo-deny (nos portões) confere vulnerabilidades e origens, mas não impede uma crate maliciosa de lê-la.
       - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN || secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          # Sem tag (execução manual) o action só compila; com tag, cria o release com o instalador e o latest.json.
+          args: --config ${{ env.TAURI_EXTRA_CONFIG }} -- --locked
+          # Sem tag (execução manual) o action só compila; com tag, cria o release com o instalador.
           tagName: ${{ github.event_name == 'push' && github.ref_name || '' }}
           releaseName: Doable ${{ github.ref_name }}
           releaseBody: ${{ steps.notes.outputs.body }}
-          releaseDraft: false
+          releaseDraft: ${{ env.DRAFT == 'true' }}
+          prerelease: ${{ env.PRERELEASE == 'true' }}
           owner: ${{ github.repository_owner }}
           repo: ${{ vars.RELEASES_REPO || github.event.repository.name }}
-          # No repositório público o commit deste código não existe: a tag nasce do branch padrão de lá.
+          # No repositório de releases o commit deste código não existe: a tag nasce do branch padrão de lá.
           releaseCommitish: ${{ vars.RELEASES_REPO != '' && 'main' || github.sha }}
-          uploadUpdaterJson: true
+          # O latest.json é o que o updater lê. Pré-lançamento não leva, para não chegar a quem usa a versão estável.
+          uploadUpdaterJson: ${{ env.PRERELEASE != 'true' }}
           uploadWorkflowArtifacts: true
+      # O endereço que o app consulta precisa anunciar esta versão, com assinatura e link para cada plataforma.
+      - name: latest.json público anuncia esta versão
+        if: github.event_name == 'push' && env.PRERELEASE != 'true' && env.DRAFT != 'true'
+        shell: bash
+        run: |
+          url="https://github.com/$TARGET_REPO/releases/latest/download/latest.json"
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fsSL "$url" -o latest.json && node -e '
+              const latest = JSON.parse(require("fs").readFileSync("latest.json", "utf8"));
+              const want = process.argv[1].replace(/^v/, "");
+              const platforms = Object.entries(latest.platforms ?? {});
+              const problems = [];
+              if (latest.version !== want) problems.push(`anuncia ${latest.version}, não ${want}`);
+              if (!platforms.length) problems.push("não tem plataformas");
+              for (const [name, p] of platforms) {
+                if (!p.signature?.trim()) problems.push(`${name} sem assinatura`);
+                if (!p.url?.includes(`/v${want}/`)) problems.push(`${name} aponta para ${p.url}`);
+              }
+              if (problems.length) { console.error(problems.join("; ")); process.exit(1); }
+              console.log(`ok: ${want} em ${platforms.map(([n]) => n).join(", ")}`);
+            ' "$GITHUB_REF_NAME"; then exit 0; fi
+            echo "Tentativa $attempt: ainda não. Esperando o GitHub atualizar..."
+            sleep 20
+          done
+          echo "::error::$url não anuncia $GITHUB_REF_NAME com assinatura. Quem já instalou não vai receber a atualização."
+          exit 1

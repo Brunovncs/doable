@@ -1,0 +1,72 @@
+/* Compacto, no canto do chat. Como no Select da Arc, o gatilho não muda de tamanho ao pressionar: o Radix mede esta caixa. */
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+  height: 32px;
+  padding: 0 10px 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .trigger:hover:not([data-disabled]) {
+    border-color: var(--border-strong);
+    color: var(--foreground);
+  }
+}
+
+.trigger[data-state="open"] {
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
+  color: var(--foreground);
+}
+
+.trigger[data-disabled] {
+  cursor: default;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chevron {
+  flex: none;
+  color: var(--text-muted);
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.trigger[data-state="open"] .chevron {
+  transform: rotate(180deg);
+}
+
+.trigger[data-disabled] .chevron {
+  display: none;
+}
+
+/* A lista acompanha o nome mais longo, não a largura do gatilho compacto. */
+.list.list {
+  width: max-content;
+  min-width: max(var(--radix-select-trigger-width), 14rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trigger,
+  .chevron {
+    transition: none;
+  }
+}

@@ -1,0 +1,68 @@
+name: Algo deu errado · Something went wrong
+description: Uma ação falhou, travou ou fez algo diferente do esperado. · An action failed, froze or did something unexpected.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Escreva em português ou em inglês. · Write in Portuguese or English.
+
+        Não cole chaves de API, senhas nem dados pessoais aqui. Esta página é pública.
+        Don't paste API keys, passwords or personal data here. This page is public.
+
+        Achou uma falha de segurança? Mande em particular · Found a security issue? Report it privately:
+        https://github.com/Brunovncs/doable/security/advisories/new
+  - type: input
+    id: version
+    attributes:
+      label: Versão do Doable · Doable version
+      description: Em Configurações → Atualizações. · In Configurações (Settings) → Atualizações (Updates).
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: action
+    attributes:
+      label: Qual ação · Which action
+      placeholder: "Por que meu PC está lento?"
+    validations:
+      required: true
+  - type: dropdown
+    id: ai
+    attributes:
+      label: Qual IA · Which AI
+      options:
+        - Codex (ChatGPT)
+        - Antigravity (Gemini)
+        - Claude Code
+        - GitHub Copilot
+        - Cursor
+        - OpenCode
+        - IA local · Local AI (LM Studio, Ollama)
+        - OpenRouter
+        - Chave de API · API key
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Modelo · Model
+      description: Se você escolheu um. · If you picked one.
+  - type: dropdown
+    id: windows
+    attributes:
+      label: Windows
+      options:
+        - Windows 11
+        - Windows 10
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: O que aconteceu · What happened
+      description: |
+        O que você esperava e o que apareceu. Uma captura de tela da conversa ajuda muito.
+        What you expected and what you got. A screenshot of the conversation helps a lot.
+    validations:
+      required: true

@@ -1,35 +1,66 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { Check, FolderPlus, Star } from "lucide-react";
 import { ActionIcon } from "@/components/ActionIcon";
+import { ActionTile } from "@/components/ActionTile";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import { TitleWithInfo } from "@/components/InfoTip";
-import { ShareCollectionButton } from "@/components/ShareCollection";
+import { ImportCollectionButton, ShareCollectionButton } from "@/components/ShareCollection";
 import { Button } from "@/components/arc/button/button";
-import { ConfirmMorph } from "@/components/arc/confirm-morph/confirm-morph";
+import { ChipGroup } from "@/components/arc/chip-group/chip-group";
 import { DropdownMenu } from "@/components/arc/dropdown-menu/dropdown-menu";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { Input } from "@/components/arc/input/input";
 import { ReorderableList } from "@/components/arc/reorderable-list/reorderable-list";
+import { SearchField } from "@/components/arc/search-field/search-field";
 import { Switch } from "@/components/arc/switch/switch";
-import { actionById, actions } from "@/data/catalog";
+import { actionById, actions, categories } from "@/data/catalog";
 import type { Action } from "@/data/types";
 import { href, navigate } from "@/lib/router";
-import { uid } from "@/sim/script";
-import { useStore } from "@/state/context";
+import { uid } from "@/lib/uid";
+import { useDispatch, useStoreSelector } from "@/state/context";
 import page from "./page.module.css";
 import styles from "./Library.module.css";
 
 export function Library() {
-  const { state, dispatch } = useStore();
+  const installedById = useStoreSelector(s => s.installed);
+  const favoriteIds = useStoreSelector(s => s.favorites);
+  const customCategories = useStoreSelector(s => s.customCategories);
+  const dispatch = useDispatch();
   const [name, setName] = useState("");
   const [error, setError] = useState<string>();
-  const installed = actions.filter(a => state.installed[a.id]);
-  const favorites = state.favorites.map(id => actionById.get(id)).filter((a): a is Action => Boolean(a));
+  const installed = actions.filter(a => installedById[a.id]);
+  // Desativada some do início, então também não entra na ordem do acesso rápido (mas continua favorita).
+  const favorites = favoriteIds.map(id => actionById.get(id)).filter((a): a is Action => Boolean(a && installedById[a.id]?.enabled));
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<string[]>([]);
+
+  const enabled = useMemo(() => actions.filter(a => installedById[a.id]?.enabled), [installedById]);
+
+  const filterOptions = useMemo(() => {
+    const used = new Set(enabled.map(a => a.category));
+    return [
+      ...customCategories.map(c => ({ value: `custom:${c.id}`, label: c.name })),
+      ...categories.filter(c => used.has(c.id)).map(c => ({ value: c.id, label: c.name })),
+    ];
+  }, [enabled, customCategories]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLocaleLowerCase("pt-BR");
+    const selected = filter[0];
+    const custom = selected?.startsWith("custom:") ? customCategories.find(c => `custom:${c.id}` === selected) : undefined;
+    return enabled.filter(a => {
+      if (custom && !custom.actionIds.includes(a.id)) return false;
+      if (selected && !custom && a.category !== selected) return false;
+      if (!q) return true;
+      return [a.name, a.summary, ...a.tags].join(" ").toLocaleLowerCase("pt-BR").includes(q);
+    });
+  }, [enabled, query, filter, customCategories]);
 
   function createCategory(event: FormEvent) {
     event.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) return setError("Dê um nome para a categoria.");
-    if (state.customCategories.some(c => c.name.toLocaleLowerCase("pt-BR") === trimmed.toLocaleLowerCase("pt-BR"))) return setError("Já existe uma categoria com esse nome.");
+    if (customCategories.some(c => c.name.toLocaleLowerCase("pt-BR") === trimmed.toLocaleLowerCase("pt-BR"))) return setError("Já existe uma categoria com esse nome.");
     dispatch({ type: "addCategory", category: { id: uid("cat"), name: trimmed, actionIds: [] } });
     setName("");
     setError(undefined);
@@ -39,43 +70,70 @@ export function Library() {
     <div className={page.stack}>
       <header className={page.header}>
         <h1 className={page.title}>Minhas ações</h1>
-        <p className={page.lead}>Escolha o que aparece na sua home, em que ordem, e agrupe do seu jeito.</p>
       </header>
+
+      <section className={page.section} aria-labelledby="mine">
+        <div className={page.sectionHead}>
+          <h2 id="mine" className={page.sectionTitle}>
+            Suas ações
+          </h2>
+          <SearchField wrapperClassName={styles.search} hideLabel label="Buscar nas suas ações" placeholder="Buscar nas suas ações" value={query} onValueChange={setQuery} />
+        </div>
+        {filterOptions.length > 1 && <ChipGroup label="Filtrar por categoria" options={filterOptions} value={filter} onValueChange={setFilter} multiple={false} />}
+        {visible.length ? (
+          <div className={page.grid}>
+            {visible.map(action => (
+              <ActionTile key={action.id} action={action} />
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            title={enabled.length ? "Nada encontrado" : "Nenhuma ação ativa"}
+            description={enabled.length ? "Tente outra palavra ou procure na loja." : "Adicione ações pela loja ou ative as que você já tem."}
+            action={
+              <Button variant="secondary" onClick={() => navigate({ name: "marketplace", tab: "acoes" })}>
+                Abrir a loja
+              </Button>
+            }
+          />
+        )}
+      </section>
 
       <section className={page.section} aria-labelledby="order">
         <div className={page.header}>
           <h2 id="order" className={page.sectionTitle}>
             Acesso rápido
           </h2>
-          <p className={page.sectionHint}>Arraste para mudar a ordem dos botões grandes da home.</p>
+          <p className={page.sectionHint}>Arraste para mudar a ordem no início.</p>
         </div>
         {favorites.length ? (
-          <div className={styles.reorder}>
-            <ReorderableList
-              label="Ordem do acesso rápido"
-              items={favorites.map(a => ({ id: a.id, title: a.name, detail: a.summary }))}
-              onReorder={items => dispatch({ type: "reorderFavorites", ids: items.map(i => i.id) })}
-            />
-          </div>
+          <ReorderableList
+            label="Ordem do acesso rápido"
+            items={favorites.map(a => ({ id: a.id, title: a.name, detail: a.summary }))}
+            onReorder={items => {
+              const shown = new Set(items.map(i => i.id));
+              dispatch({ type: "reorderFavorites", ids: [...items.map(i => i.id), ...favoriteIds.filter(id => !shown.has(id))] });
+            }}
+          />
         ) : (
-          <p className={page.sectionHint}>Nenhuma ação no acesso rápido. Use a estrela abaixo para adicionar.</p>
+          <p className={page.sectionHint}>Nenhuma ação no acesso rápido. Marque a estrela de uma ação abaixo.</p>
         )}
       </section>
 
       <section className={page.section} aria-labelledby="installed">
         <div className={page.sectionHead}>
           <h2 id="installed" className={page.sectionTitle}>
-            Instaladas ({installed.length})
+            Gerenciar ({installed.length})
           </h2>
           <a className={page.link} href={href({ name: "marketplace", tab: "acoes" })}>
-            Instalar mais
+            Adicionar mais
           </a>
         </div>
         {installed.length ? (
           <div className={page.group}>
             {installed.map(action => {
-              const entry = state.installed[action.id]!;
-              const favorite = state.favorites.includes(action.id);
+              const entry = installedById[action.id]!;
+              const favorite = favoriteIds.includes(action.id);
               const switchId = `enabled-${action.id}`;
               return (
                 <div key={action.id} className={page.row} data-disabled={!entry.enabled || undefined}>
@@ -84,7 +142,7 @@ export function Library() {
                     <span id={`${switchId}-label`} className={page.rowTitle}>
                       {action.name}
                     </span>
-                    <span className={page.rowDetail}>{entry.enabled ? action.summary : "Desativada: não aparece na home"}</span>
+                    <span className={page.rowDetail}>{entry.enabled ? action.summary : "Desativada: escondida do início e da lista acima"}</span>
                   </a>
                   <div className={page.rowActions}>
                     <Button
@@ -96,27 +154,29 @@ export function Library() {
                     >
                       <Star size={16} strokeWidth={1.75} fill={favorite ? "currentColor" : "none"} aria-hidden="true" />
                     </Button>
-                    {state.customCategories.length > 0 && (
-                      <DropdownMenu
-                        label="Categorias"
-                        items={state.customCategories.map(c => ({
-                          label: c.name,
-                          icon: c.actionIds.includes(action.id) ? <Check size={15} strokeWidth={2} /> : <span />,
-                          onSelect: () => dispatch({ type: "toggleInCategory", categoryId: c.id, actionId: action.id }),
-                        }))}
-                      />
+                    {customCategories.length > 0 && (
+                      // O menu do Arc só aceita o texto visível: o grupo diz de qual ação são estas categorias.
+                      <div role="group" aria-label={`Categorias de ${action.name}`}>
+                        <DropdownMenu
+                          label="Categorias"
+                          items={customCategories.map(c => ({
+                            label: c.name,
+                            icon: c.actionIds.includes(action.id) ? <Check size={15} strokeWidth={2} /> : <span />,
+                            onSelect: () => dispatch({ type: "toggleInCategory", categoryId: c.id, actionId: action.id }),
+                          }))}
+                        />
+                      </div>
                     )}
                     <Switch
                       aria-labelledby={`${switchId}-label`}
                       checked={entry.enabled}
-                      onCheckedChange={enabled => dispatch({ type: "setEnabled", id: action.id, enabled })}
+                      onCheckedChange={on => dispatch({ type: "setEnabled", id: action.id, enabled: on })}
                     />
-                    <ConfirmMorph
-                      label="Desinstalar"
-                      prompt="Desinstalar?"
-                      confirmLabel="Desinstalar"
-                      cancelLabel="Cancelar"
-                      doneLabel="Desinstalada"
+                    <ConfirmButton
+                      label="Remover"
+                      prompt="Remover?"
+                      confirmLabel="Remover"
+                      doneLabel="Removida"
                       onConfirm={() => dispatch({ type: "uninstall", id: action.id })}
                     />
                   </div>
@@ -126,9 +186,9 @@ export function Library() {
           </div>
         ) : (
           <EmptyState
-            title="Nenhuma ação instalada"
-            description="O marketplace tem ações prontas para os problemas mais comuns."
-            action={<Button onClick={() => navigate({ name: "marketplace", tab: "acoes" })}>Abrir marketplace</Button>}
+            title="Nenhuma ação ainda"
+            description="A loja tem ações prontas para os problemas mais comuns."
+            action={<Button onClick={() => navigate({ name: "marketplace", tab: "acoes" })}>Abrir a loja</Button>}
           />
         )}
       </section>
@@ -138,7 +198,7 @@ export function Library() {
           id="categories"
           className={page.sectionTitle}
           title="Suas categorias"
-          info="Agrupe ações do seu jeito. Uma categoria com ações pode ser compartilhada como coleção, por link."
+          info="Uma categoria com ações pode ser compartilhada por um código, como uma coleção. Quem recebe cola o código em Importar coleção."
         />
         <form className={styles.form} onSubmit={createCategory}>
           <Input
@@ -155,10 +215,11 @@ export function Library() {
             <FolderPlus size={16} strokeWidth={1.75} aria-hidden="true" />
             Criar
           </Button>
+          <ImportCollectionButton />
         </form>
-        {state.customCategories.length > 0 && (
+        {customCategories.length > 0 && (
           <div className={page.group}>
-            {state.customCategories.map(category => (
+            {customCategories.map(category => (
               <div key={category.id} className={page.row}>
                 <div className={page.rowMain}>
                   <span className={page.rowTitle}>{category.name}</span>
@@ -173,11 +234,10 @@ export function Library() {
                 </div>
                 <div className={page.rowActions}>
                   {category.actionIds.length > 0 && <ShareCollectionButton name={category.name} actionIds={category.actionIds} />}
-                  <ConfirmMorph
+                  <ConfirmButton
                     label="Apagar"
                     prompt="Apagar categoria?"
                     confirmLabel="Apagar"
-                    cancelLabel="Cancelar"
                     doneLabel="Apagada"
                     onConfirm={() => dispatch({ type: "removeCategory", id: category.id })}
                   />

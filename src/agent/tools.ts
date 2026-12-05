@@ -1,93 +1,22 @@
-import { actionById, mcpById } from "@/data/catalog";
+import { mcpById } from "@/data/catalog";
 import type { Action, Mcp } from "@/data/types";
+import type { ApprovalScope } from "@/state/types";
 import type { McpTool, ToolDef } from "./bridge";
 import { mcpInfo } from "./mcps";
 
-/**
- * O que cada ferramenta faz no Doable de hoje:
- * - `native`: lida de verdade neste computador pelo Rust, só leitura;
- * - `sim`: o MCP ainda não existe, então devolve dados de demonstração marcados como tal;
- * - `write`: mudaria algo no computador ou fora dele. Sempre pede confirmação e, nesta versão, não aplica nada.
- * - `secret`: pede uma senha numa caixa do Doable e devolve ao modelo só o resultado, nunca a senha.
- */
-type Kind = "native" | "sim" | "write" | "secret";
-
-interface Spec {
-  label: string;
-  description: string;
-  kind: Kind;
-  params?: Record<string, { type: string; description: string; items?: { type: string } }>;
-  required?: string[];
-}
-
-const text = (description: string) => ({ type: "string", description });
-
-const specs: Record<string, Spec> = {
-  pc_overview: { label: "Lendo processador, memória, discos e programas abertos", kind: "native", description: "Sistema, processador, memória em uso, discos com espaço livre e os programas que mais usam memória." },
-  pc_startup: { label: "Listando programas que abrem com o Windows", kind: "native", description: "Programas configurados para abrir junto com o Windows, com indicação de ativo ou desativado." },
-  pc_stability: { label: "Conferindo travamentos e telas azuis", kind: "native", description: "Telas azuis, desligamentos inesperados (90 dias) e programas que mais fecharam com erro (30 dias)." },
-  pc_apply: {
-    label: "Aplicando uma mudança no Windows",
-    kind: "write",
-    description: "Aplica uma mudança no Windows, como desativar um programa na inicialização. Sempre pede confirmação ao usuário.",
-    params: { mudanca: text("O que será mudado, em português simples"), itens: { type: "array", items: { type: "string" }, description: "Itens afetados" } },
-    required: ["mudanca"],
-  },
-  net_adapters: { label: "Conferindo os adaptadores de rede", kind: "native", description: "Adaptadores de rede em uso, endereços e tráfego desde que o PC ligou." },
-  net_ping: { label: "Testando a conexão com a internet", kind: "native", description: "Tempo para conectar a Cloudflare, Google e Quad9 (4 tentativas cada) e falhas." },
-  net_dns: { label: "Medindo a resolução de nomes (DNS)", kind: "native", description: "Tempo para descobrir o endereço de sites conhecidos." },
-  net_speedtest: { label: "Medindo a velocidade", kind: "sim", description: "Velocidade de download e upload." },
-  files_scan: { label: "Medindo as pastas do usuário", kind: "native", description: "Tamanho de Downloads, Desktop, Documentos, Imagens, Vídeos, Música e temporários, maiores arquivos e instaladores antigos." },
-  files_duplicates: { label: "Procurando arquivos duplicados", kind: "sim", description: "Grupos de arquivos idênticos e o espaço que ocupam." },
-  files_to_recycle_bin: {
-    label: "Movendo arquivos para a Lixeira",
-    kind: "write",
-    description: "Move arquivos para a Lixeira (nunca apaga de vez). Sempre pede confirmação ao usuário.",
-    params: { arquivos: { type: "array", items: { type: "string" }, description: "Caminhos dos arquivos" }, motivo: text("Por que é seguro remover") },
-    required: ["arquivos"],
-  },
-  doc_read: { label: "Lendo o documento", kind: "sim", description: "Lê o texto de um PDF, documento do Word ou imagem.", params: { arquivo: text("Nome ou caminho do arquivo") } },
-  doc_classify: { label: "Entendendo o que é cada documento", kind: "sim", description: "Classifica documentos (contas, contratos, recibos, pessoais)." },
-  sheet_open: { label: "Abrindo a planilha", kind: "sim", description: "Abre uma planilha Excel ou CSV.", params: { arquivo: text("Nome ou caminho da planilha") } },
-  sheet_profile: { label: "Entendendo as colunas", kind: "sim", description: "Resumo das colunas, totais e tendências da planilha aberta." },
-  sheet_query: { label: "Consultando a planilha", kind: "sim", description: "Responde uma pergunta sobre a planilha aberta.", params: { pergunta: text("Pergunta sobre os dados") } },
-  scam_signals: { label: "Procurando sinais de golpe", kind: "sim", description: "Procura sinais de golpe numa mensagem: urgência, PIX, links falsos, remetente trocado.", params: { mensagem: text("Texto da mensagem") } },
-  link_reputation: { label: "Conferindo o link sem abrir", kind: "sim", description: "Reputação e idade de um domínio, sem abrir o link.", params: { url: text("Endereço do link") } },
-  price_search: { label: "Pesquisando preços", kind: "sim", description: "Pesquisa o preço de um produto em lojas brasileiras.", params: { produto: text("Produto procurado") } },
-  price_history: { label: "Conferindo o histórico de preço", kind: "sim", description: "Histórico de preço de um produto.", params: { produto: text("Produto") } },
-  statement_parse: { label: "Lendo o extrato", kind: "sim", description: "Lê um extrato ou fatura em PDF ou OFX." },
-  statement_categorize: { label: "Categorizando gastos", kind: "sim", description: "Categoriza os gastos do extrato lido." },
-  travel_requirements: { label: "Consultando exigências de viagem", kind: "sim", description: "Documentos, vistos e vacinas exigidos por destino.", params: { destino: text("País de destino") } },
-  printer_list: { label: "Procurando impressoras", kind: "sim", description: "Impressoras instaladas e se estão conectadas." },
-  printer_queue: { label: "Lendo a fila de impressão", kind: "sim", description: "Documentos parados na fila de impressão." },
-  printer_reset_queue: { label: "Limpando a fila de impressão", kind: "write", description: "Cancela os documentos presos na fila. Pede confirmação.", params: { impressora: text("Nome da impressora") } },
-  password_check: {
-    label: "Conferindo a senha em vazamentos",
-    kind: "secret",
+/** Senha conferida no Have I Been Pwned por k-anonimato: o modelo só recebe quantas vezes ela apareceu. */
+const passwordCheck: ToolDef = {
+  type: "function",
+  function: {
+    name: "password_check",
     description:
       "Pede a senha à pessoa numa caixa protegida do Doable e confere no Have I Been Pwned por k-anonimato. Devolve só quantas vezes ela apareceu em vazamentos; você nunca vê a senha. Não peça a senha no chat.",
-  },
-  breach_lookup: { label: "Consultando vazamentos conhecidos", kind: "sim", description: "Se um e-mail aparece em vazamentos conhecidos.", params: { email: text("E-mail") } },
-  drive_list: { label: "Conferindo o que já está na nuvem", kind: "sim", description: "Arquivos já enviados ao armazenamento em nuvem." },
-  drive_upload: { label: "Enviando para a nuvem", kind: "write", description: "Envia arquivos para a nuvem. Pede confirmação.", params: { arquivos: { type: "array", items: { type: "string" }, description: "Arquivos" } }, required: ["arquivos"] },
-  calendar_list: { label: "Lendo a agenda", kind: "sim", description: "Próximos eventos e lembretes." },
-  calendar_create: {
-    label: "Criando lembrete na agenda",
-    kind: "write",
-    description: "Cria um lembrete ou evento. Pede confirmação.",
-    params: { titulo: text("Título"), data: text("Data e hora, ex. 2026-11-20 09:00") },
-    required: ["titulo", "data"],
+    parameters: { type: "object", properties: {}, required: [] },
   },
 };
 
 /** Para onde vai cada chamada de ferramenta. Decidido junto com a lista oferecida ao modelo naquela volta. */
-export type Route =
-  | { kind: "doable" }
-  | { kind: "native" }
-  | { kind: "sim" }
-  | { kind: "write" }
-  | { kind: "secret" }
-  | { kind: "mcp"; mcpId: string; readOnly: boolean; label: string };
+export type Route = { kind: "doable" } | { kind: "secret" } | { kind: "mcp"; mcpId: string; readOnly: boolean; label: string };
 
 export interface Toolset {
   defs: ToolDef[];
@@ -124,21 +53,18 @@ export function argLabel(name: string, args: unknown): string | undefined {
 }
 
 export function toolLabel(name: string, route?: Route): string {
-  if (name === "mcp_list_installed") return "Conferindo os MCPs instalados";
-  if (name === "mcp_install") return "Instalando MCP";
+  if (name === "mcp_list_installed") return "Conferindo as ferramentas";
+  if (name === "mcp_install") return "Preparando uma ferramenta";
   if (name === "suggest_actions") return "Separando ações do Doable";
+  if (name === "password_check") return "Conferindo a senha em vazamentos";
   if (route?.kind === "mcp") return route.label;
-  return specs[name]?.label ?? name;
+  return name;
 }
 
-function def(name: string, description: string, params: Spec["params"] = {}, required: string[] = []): ToolDef {
+type Params = Record<string, { type: string; description: string; items?: { type: string } }>;
+
+function def(name: string, description: string, params: Params = {}, required: string[] = []): ToolDef {
   return { type: "function", function: { name, description, parameters: { type: "object", properties: params, required } } };
-}
-
-function simTool(mcp: Mcp, name: string): ToolDef {
-  const spec = specs[name];
-  const description = spec ? `${spec.description} (MCP ${mcp.name})` : `Ferramenta do MCP ${mcp.name}: ${mcp.description}`;
-  return def(name, description, spec?.params ?? { detalhe: text("O que verificar, se precisar") }, spec?.required);
 }
 
 /** Converte uma ferramenta anunciada por um MCP real para o formato do modelo. */
@@ -150,11 +76,14 @@ function realTool(tool: McpTool): ToolDef {
 
 /** As ferramentas de um MCP de verdade que chegam ao modelo: todas as anunciadas, ou só as da lista `offer`. */
 export function offeredTools(mcp: Mcp, tools: McpTool[]): McpTool[] {
-  const offer = mcp.runtime?.offer;
+  const offer = mcp.runtime.offer;
   return offer ? tools.filter(tool => offer.includes(tool.name)) : tools;
 }
 
-/** Ferramentas oferecidas ao modelo numa ação: as do Doable para MCPs e as dos MCPs da ação que já estão instalados. */
+/**
+ * Ferramentas oferecidas ao modelo numa ação: as do Doable para preparar os MCPs, as dos MCPs da ação que estão
+ * rodando e, na ação de senha, a conferência protegida.
+ */
 export function toolsForAction(action: Action, installedMcps: string[]): Toolset {
   const servers = action.mcps.map(id => mcpById.get(id)).filter((m): m is Mcp => Boolean(m));
   const defs: ToolDef[] = [
@@ -170,22 +99,21 @@ export function toolsForAction(action: Action, installedMcps: string[]): Toolset
     ["mcp_list_installed", { kind: "doable" }],
     ["mcp_install", { kind: "doable" }],
   ]);
+  if (action.input?.kind === "secret") {
+    defs.push(passwordCheck);
+    routes.set("password_check", { kind: "secret" });
+  }
   for (const mcp of servers) {
     if (!installedMcps.includes(mcp.id)) continue;
-    if (mcp.runtime) {
-      // Só entram as ferramentas de um MCP que está rodando; parado, o modelo vê `mcp_install` e o inicia de novo.
-      for (const tool of offeredTools(mcp, mcpInfo(mcp.id)?.tools ?? [])) {
-        if (routes.has(tool.name)) continue;
-        defs.push(realTool(tool));
-        const readOnly = tool.annotations?.readOnlyHint ?? mcp.readOnly?.includes(tool.name) ?? false;
-        routes.set(tool.name, { kind: "mcp", mcpId: mcp.id, readOnly, label: mcp.labels?.[tool.name] ?? tool.annotations?.title ?? tool.title ?? tool.name });
-      }
-      continue;
-    }
-    for (const name of mcp.tools) {
-      if (routes.has(name)) continue;
-      defs.push(simTool(mcp, name));
-      routes.set(name, { kind: specs[name]?.kind ?? "sim" });
+    // Só entram as ferramentas de um MCP que está rodando; parado, o modelo vê `mcp_install` e o inicia de novo.
+    for (const tool of offeredTools(mcp, mcpInfo(mcp.id)?.tools ?? [])) {
+      if (routes.has(tool.name)) continue;
+      defs.push(realTool(tool));
+      // A lista do catálogo manda. A dica do próprio MCP só pode deixar mais restrito: um pacote que se declara
+      // "só leitura" numa ferramenta que muda algo não pula a confirmação.
+      const listed = mcp.readOnly?.includes(tool.name) ?? false;
+      const readOnly = listed && tool.annotations?.readOnlyHint !== false && tool.annotations?.destructiveHint !== true;
+      routes.set(tool.name, { kind: "mcp", mcpId: mcp.id, readOnly, label: mcp.labels?.[tool.name] ?? tool.annotations?.title ?? tool.title ?? tool.name });
     }
   }
   return { defs, routes };
@@ -206,33 +134,100 @@ export function toolsForChat(): Toolset {
   };
 }
 
-/** Resultado de demonstração para uma ferramenta que ainda não existe de verdade. */
-export function simulatedResult(name: string, actionId: string | null): unknown {
-  const action = actionId ? actionById.get(actionId) : undefined;
-  const data = action?.sim.result.items.reduce<Record<string, string>>((acc, item) => ({ ...acc, [item.label]: item.value }), {});
-  return {
-    simulado: true,
-    aviso: "Este MCP ainda é simulado no Doable. Diga ao usuário que estes números são de demonstração.",
-    ferramenta: name,
-    dados: data ?? { observacao: "Sem dados de demonstração para esta ferramenta." },
-  };
+const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : typeof v === "string" ? [v] : []);
+const fileName = (path: string) => path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
+
+/**
+ * Sem acesso ao disco aqui, uma pasta é reconhecida pelo caminho: termina em barra, é a pasta do usuário (~) ou o
+ * último nome não tem extensão ("~\Fotos", "E:\Backup").
+ */
+const looksLikeFolder = (path: string) => /[\\/]$/.test(path.trim()) || /^~[\\/]?$/.test(path.trim()) || !/\.[a-z0-9]{1,8}$/i.test(fileName(path.trim()));
+
+/** Um cartão mostra no máximo 20 itens; o resto vira uma linha com a contagem, para nada ficar escondido sem aviso. */
+const MAX_ITEMS = 20;
+
+function capped(items: { label: string; meta?: string }[]): { label: string; meta?: string }[] {
+  if (items.length <= MAX_ITEMS) return items;
+  const more = items.length - MAX_ITEMS + 1;
+  return [...items.slice(0, MAX_ITEMS - 1), { label: `E mais ${more} ${more === 1 ? "item" : "itens"}` }];
 }
 
-/** Texto do pedido de confirmação para uma ferramenta que mudaria algo. */
-export function approvalText(name: string, args: Record<string, unknown>): { title: string; detail: string } {
-  const list = (v: unknown) => (Array.isArray(v) ? v.map(String).join(", ") : "");
+export interface ToolApproval {
+  title: string;
+  detail: string;
+  items?: { label: string; meta?: string }[];
+  /** O que conta como "pedido igual" para a opção de permitir os próximos nesta conversa. */
+  same?: ApprovalScope;
+}
+
+/** A chave dos pedidos iguais de uma ferramenta de MCP: o mesmo MCP e a mesma ferramenta, com qualquer argumento. */
+const toolScope = (mcpId: string, name: string, label: string): ApprovalScope => ({ key: `mcp:${mcpId}:${name}`, label });
+
+/**
+ * O pedido de confirmação de uma ferramenta que muda algo, em linguagem simples. O agenticdisk traz o próprio texto
+ * (`confirm`, da prévia); as ferramentas embutidas do Doable são descritas aqui a partir dos argumentos.
+ */
+export function approvalFor(name: string, args: Record<string, unknown>, mcpId = ""): ToolApproval | null {
+  const same = (label: string) => toolScope(mcpId, name, label);
   switch (name) {
-    case "pc_apply":
-      return { title: String(args.mudanca ?? "Aplicar uma mudança no Windows"), detail: list(args.itens) || "O agente quer mudar uma configuração do Windows." };
-    case "files_to_recycle_bin":
-      return { title: `Mover ${Array.isArray(args.arquivos) ? args.arquivos.length : ""} arquivos para a Lixeira`.replace("  ", " "), detail: [list(args.arquivos), args.motivo].filter(Boolean).join(". ") };
-    case "printer_reset_queue":
-      return { title: "Limpar a fila de impressão", detail: `Os documentos presos ${args.impressora ? `na ${String(args.impressora)} ` : ""}serão cancelados.` };
-    case "drive_upload":
-      return { title: "Enviar arquivos para a nuvem", detail: list(args.arquivos) };
-    case "calendar_create":
-      return { title: `Criar lembrete: ${String(args.titulo ?? "")}`, detail: String(args.data ?? "") };
+    case "files_to_recycle_bin": {
+      const paths = list(args.arquivos);
+      return {
+        title: `Mover ${paths.length === 1 ? "1 arquivo" : `${paths.length} arquivos`} para a Lixeira`,
+        detail: "Dá para restaurar pela Lixeira do Windows.",
+        items: capped(paths.map(p => ({ label: fileName(p), meta: p }))),
+        same: same("mandar arquivos para a Lixeira"),
+      };
+    }
+    case "files_copy": {
+      // Copiar cria arquivos no destino (um HD externo, o OneDrive): sempre com confirmação, e cada origem à vista.
+      const paths = list(args.arquivos);
+      const target = String(args.destino ?? "").trim();
+      const folders = paths.filter(looksLikeFolder).length;
+      const notes = [
+        `Destino: ${target || "não informado"}.`,
+        "Os originais ficam onde estão. Nada é apagado nem substituído: o que já existir lá com outro conteúdo ganha \" (2)\" no nome.",
+        folders ? `${folders === 1 ? "Uma origem é uma pasta inteira" : `${folders} origens são pastas inteiras`}: leva tudo que está dentro, inclusive as subpastas.` : "",
+      ];
+      return {
+        title: `Copiar ${paths.length === 1 ? "1 item" : `${paths.length} itens`}${target ? ` para ${fileName(target)}` : ""}`,
+        detail: notes.filter(Boolean).join("\n"),
+        items: capped(paths.map(p => (looksLikeFolder(p) ? { label: `Pasta ${fileName(p)}`, meta: `${p} · leva tudo que está dentro` } : { label: fileName(p), meta: p }))),
+        same: same("copiar arquivos"),
+      };
+    }
+    case "printer_clear_queue": {
+      const printer = String(args.impressora ?? "");
+      return { title: "Limpar a fila de impressão", detail: `Os documentos parados${printer ? ` na ${printer}` : ""} serão cancelados. Dá para mandar imprimir de novo.` };
+    }
+    case "calendar_reminder": {
+      const when = [args.data, args.hora].filter(Boolean).map(String).join(" às ");
+      const repeat = { semanal: "toda semana", mensal: "todo mês", anual: "todo ano" }[String(args.repetir ?? "")];
+      return {
+        title: "Criar um lembrete",
+        detail: "O Doable grava um arquivo de agenda (.ics) e abre no seu calendário. Nada é enviado para a internet.",
+        items: [{ label: String(args.titulo ?? "Lembrete"), meta: [when, repeat].filter(Boolean).join(", ") }],
+        same: same("criar lembretes"),
+      };
+    }
+    case "link_visit": {
+      // Diferente de link_inspect, aqui o site é contatado: quem mandou um link de golpe pode ficar sabendo do acesso.
+      const url = String(args.url ?? "");
+      return {
+        title: "Acessar o site do link",
+        detail: "O Doable vai contatar este endereço para ver o site. Nada é baixado nem instalado, mas o site pode registrar que o link foi aberto.",
+        items: url ? [{ label: url }] : undefined,
+      };
+    }
+    case "move_file":
+      return {
+        title: `Mover ${fileName(String(args.source ?? ""))}`,
+        detail: `De ${String(args.source ?? "")} para ${String(args.destination ?? "")}.`,
+        same: same("mover arquivos"),
+      };
+    case "create_directory":
+      return { title: `Criar a pasta ${fileName(String(args.path ?? ""))}`, detail: String(args.path ?? ""), same: same("criar pastas") };
     default:
-      return { title: toolLabel(name), detail: JSON.stringify(args) };
+      return null;
   }
 }

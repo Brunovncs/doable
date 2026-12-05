@@ -5,7 +5,7 @@ import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
 import { PasswordField } from "@/components/arc/password-field/password-field";
 import { Textarea } from "@/components/arc/textarea/textarea";
-import type { InputAnswer } from "@/agent/runner";
+import type { InputAnswer } from "@/agent/control";
 import type { Sky, Tone, Visual } from "@/data/types";
 import { pwnedCount, pwnedOutcome } from "@/lib/pwned";
 import type { RunMessage } from "@/state/types";

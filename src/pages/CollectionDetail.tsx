@@ -5,11 +5,12 @@ import { Button } from "@/components/arc/button/button";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { actionById, collectionById } from "@/data/catalog";
 import { href, navigate } from "@/lib/router";
-import { useStore } from "@/state/context";
+import { useDispatch, useStoreSelector } from "@/state/context";
 import page from "./page.module.css";
 
 export function CollectionDetail({ id }: { id: string }) {
-  const { state, dispatch } = useStore();
+  const installed = useStoreSelector(s => s.installed);
+  const dispatch = useDispatch();
   const collection = collectionById.get(id);
 
   if (!collection) {
@@ -26,8 +27,9 @@ export function CollectionDetail({ id }: { id: string }) {
     );
   }
 
+  // Só o que existe no catálogo conta: um id que saiu do Doable não aparece, não é instalado e não entra no total.
   const items = collection.actionIds.map(a => actionById.get(a)).filter(a => a !== undefined);
-  const missing = collection.actionIds.filter(a => !state.installed[a]);
+  const missing = items.filter(a => !installed[a.id]).map(a => a.id);
 
   return (
     <div className={page.stack}>
@@ -41,13 +43,13 @@ export function CollectionDetail({ id }: { id: string }) {
             <h1 className={page.title}>{collection.name}</h1>
             <p className={page.lead}>{collection.description}</p>
             <p className={page.sectionHint}>
-              por {collection.author} · {collection.actionIds.length} ações
+              {items.length === 1 ? "1 ação" : `${items.length} ações`}
             </p>
           </div>
           <div className={page.rowActions}>
-            <ShareCollectionButton name={collection.name} actionIds={collection.actionIds} />
+            <ShareCollectionButton name={collection.name} actionIds={items.map(a => a.id)} />
             <Button disabled={missing.length === 0} onClick={() => dispatch({ type: "install", ids: missing })}>
-              {missing.length === 0 ? "Coleção instalada" : `Instalar ${missing.length === collection.actionIds.length ? "coleção" : `${missing.length} que faltam`}`}
+              {missing.length === 0 ? "Coleção adicionada" : `Adicionar ${missing.length === items.length ? "coleção" : `${missing.length} que faltam`}`}
             </Button>
           </div>
         </div>

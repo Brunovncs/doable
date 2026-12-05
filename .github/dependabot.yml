@@ -1,0 +1,40 @@
+# Minor and patch updates together, once a week, after a few days on the registry. Majors are upgraded by hand.
+#
+# Tauri gets a group of its own, in npm and in Cargo: the CLI, the JS API, the crates and the plugins have to move
+# together, and the installer uses a custom NSIS template (src-tauri/windows/installer.nsi) copied from one tauri-cli
+# version. A Dependabot pull request runs the CI "Instalador NSIS" job, which builds the installer. If it fails, port
+# the template changes from the new tauri-cli before merging (see docs/releasing.md).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 3 }
+    groups:
+      tauri:
+        patterns: ["@tauri-apps/*"]
+        update-types: [minor, patch]
+      npm:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: cargo
+    directory: /src-tauri
+    schedule: { interval: weekly }
+    cooldown: { default-days: 3 }
+    groups:
+      tauri:
+        patterns: ["tauri", "tauri-*"]
+        update-types: [minor, patch]
+      cargo:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups:
+      actions:
+        patterns: ["*"]

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { errorText } from "./bridge";
+import { friendlyError } from "./errors";
 
 /**
  * Uma operação de cada vez no programa de IA local: carregar, descarregar ou testar um modelo. O estado é do app
@@ -50,7 +50,7 @@ export async function requestRuntimeOp(kind: Kind, model: string, task: () => Pr
   try {
     await exclusive(kind, model, task);
   } catch (error) {
-    if (op.status === "idle") set({ status: "idle", error: errorText(error) });
+    if (op.status === "idle") set({ status: "idle", error: friendlyError(error) });
   }
 }
 

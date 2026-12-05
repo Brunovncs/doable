@@ -1,18 +1,20 @@
+import { memo } from "react";
 import { Info, Star } from "lucide-react";
 import { Button } from "@/components/arc/button/button";
 import { Tooltip } from "@/components/arc/tooltip/tooltip";
 import type { Action } from "@/data/types";
 import { navigate } from "@/lib/router";
 import { useCommands } from "@/state/commands";
-import { useStore } from "@/state/context";
+import { useStoreSelector } from "@/state/context";
+import { store } from "@/state/storeRef";
 import { ActionIcon } from "./ActionIcon";
 import styles from "./ActionTile.module.css";
 
-/** Um botão da home: clicar entrega o prompt da ação ao agente. */
-export function ActionTile({ action, size = "md" }: { action: Action; size?: "md" | "lg" }) {
-  const { state, dispatch } = useStore();
+/** Um botão da home: clicar entrega as instruções da ação à IA. Memorizado: a home renderiza de novo a cada pedaço
+ *  de texto de uma execução ao vivo, e o ladrilho só depende da ação e de ser favorito. */
+export const ActionTile = memo(function ActionTile({ action, size = "md" }: { action: Action; size?: "md" | "lg" }) {
   const { runAction } = useCommands();
-  const favorite = state.favorites.includes(action.id);
+  const favorite = useStoreSelector(s => s.favorites.includes(action.id));
 
   return (
     <div className={styles.tile} data-size={size}>
@@ -28,12 +30,12 @@ export function ActionTile({ action, size = "md" }: { action: Action; size?: "md
             size="sm"
             aria-label={favorite ? `Remover ${action.name} do acesso rápido` : `Adicionar ${action.name} ao acesso rápido`}
             aria-pressed={favorite}
-            onClick={() => dispatch({ type: "toggleFavorite", id: action.id })}
+            onClick={() => store().dispatch({ type: "toggleFavorite", id: action.id })}
           >
             <Star size={16} strokeWidth={1.75} fill={favorite ? "currentColor" : "none"} aria-hidden="true" />
           </Button>
         </Tooltip>
-        <Tooltip content="Detalhes e prompt">
+        <Tooltip content="Detalhes">
           <Button variant="ghost" size="sm" aria-label={`Detalhes de ${action.name}`} onClick={() => navigate({ name: "action", id: action.id })}>
             <Info size={16} strokeWidth={1.75} aria-hidden="true" />
           </Button>
@@ -41,4 +43,4 @@ export function ActionTile({ action, size = "md" }: { action: Action; size?: "md
       </div>
     </div>
   );
-}
+});

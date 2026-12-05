@@ -3,25 +3,24 @@
 //! O agente local "instala" um MCP pedindo ao Rust para rodá-lo com `npx -y <pacote>`. O Doable usa um cache npm
 //! e uma pasta de dados só dele, então um MCP instalado pelo Doable não reaproveita nada que outro programa já
 //! tenha baixado neste computador. O webview não escolhe o comando: só nome de pacote e argumentos validados.
+//! Os MCPs embutidos (`builtin`) rodam o próprio executável do Doable com `--mcp <grupo>` (doable_mcp.rs).
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::HashMap,
     path::{Path, PathBuf},
     process::Stdio,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, AtomicU64, Ordering},
-    },
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, State};
-use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::{Child, ChildStdin, Command},
-    sync::oneshot,
+use tokio::process::Command;
+
+use crate::{
+    jsonrpc::{Incoming, Rpc, RpcError},
+    process::{self, StderrTail, Tree},
 };
 
 const PROTOCOL: &str = "2025-06-18";
@@ -29,16 +28,12 @@ const PROTOCOL: &str = "2025-06-18";
 type Reply = Result<Value, String>;
 
 struct Server {
-    stdin: tokio::sync::Mutex<ChildStdin>,
-    pending: Mutex<HashMap<u64, oneshot::Sender<Reply>>>,
-    next_id: AtomicU64,
-    stderr: Mutex<VecDeque<String>>,
-    alive: AtomicBool,
-    pid: Option<u32>,
-    child: tokio::sync::Mutex<Child>,
+    rpc: Arc<Rpc>,
+    stderr: StderrTail,
+    tree: Mutex<Tree>,
 }
 
-/// Um MCP que terminou o handshake. Só entra no mapa pronto para uso; se o processo morrer depois, `server.alive`
+/// Um MCP que terminou o handshake. Só entra no mapa pronto para uso; se o processo morrer depois, `server.alive()`
 /// vira falso e o próximo `mcp_start` o substitui.
 struct Running {
     server: Arc<Server>,
@@ -53,17 +48,106 @@ pub struct McpHub {
     starting: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
+/// Um MCP do catálogo: um pacote npm (`package` e `node`) ou um dos MCPs embutidos no próprio Doable (`builtin`,
+/// o grupo de doable_mcp.rs). Exatamente um dos dois.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpSpec {
     pub id: String,
-    pub package: String,
+    #[serde(default)]
+    pub package: Option<String>,
+    #[serde(default)]
+    pub builtin: Option<String>,
     /// Versão principal mínima do Node.js, a que o pacote declara em `engines`.
-    pub node: u32,
+    #[serde(default)]
+    pub node: Option<u32>,
     #[serde(default)]
     pub args: Vec<String>,
     #[serde(default)]
     pub env: HashMap<String, String>,
+}
+
+/// Como rodar um MCP já conferido.
+#[derive(Debug, PartialEq)]
+pub enum Launch<'a> {
+    Package { package: &'a str, node: u32 },
+    Builtin { group: &'a str },
+}
+
+/// Os argumentos que um MCP embutido aceita.
+const BUILTIN_ARGS: &[&str] = &["--read-only"];
+
+impl McpSpec {
+    /// Confere o que veio do webview antes de rodar qualquer coisa.
+    pub fn launch(&self) -> Result<Launch<'_>, String> {
+        if !valid_id(&self.id) {
+            return Err("Ferramenta inválida.".into());
+        }
+        let launch = match (self.package.as_deref(), self.builtin.as_deref()) {
+            (Some(package), None) if valid_package(package) => {
+                Launch::Package { package, node: self.node.ok_or_else(|| format!("A ferramenta {} não diz qual Node.js precisa.", self.id))? }
+            }
+            (None, Some(group)) if crate::doable_mcp::GROUPS.contains(&group) => {
+                if let Some(bad) = self.args.iter().find(|a| !BUILTIN_ARGS.contains(&a.as_str())) {
+                    return Err(format!("Argumento não permitido: {bad}"));
+                }
+                Launch::Builtin { group }
+            }
+            _ => return Err(format!("Ferramenta inválida: {}", self.id)),
+        };
+        if let Some(bad) = self.args.iter().find(|a| !valid_arg(a)) {
+            return Err(format!("Argumento não permitido: {bad}"));
+        }
+        if let Some((k, _)) = self.env.iter().find(|(k, v)| !valid_env_key(k) || !valid_arg(v)) {
+            return Err(format!("Variável de ambiente não permitida: {k}. O Doable só repassa as configurações conhecidas do catálogo."));
+        }
+        Ok(launch)
+    }
+}
+
+/// As variáveis de ambiente que o catálogo (src/data/catalog.ts) passa aos MCPs. Só estas: uma variável qualquer pode
+/// mudar o programa que roda (`NODE_OPTIONS=--require=\\servidor\x.js` faz o Node carregar código de fora, e `PATH`,
+/// `COMSPEC` e `npm_config_*` trocam o que o npx abre). Um MCP novo no catálogo com variáveis entra aqui também.
+const ALLOWED_ENV: &[&str] =
+    &["AGENTICDISK_HOME", "DDG_MAX_RESULTS", "DDG_MAX_SNIPPET_LENGTH", "DDG_OUTPUT_FORMAT", "RATE_LIMIT_PER_SECOND", "LOG_LEVEL", "DEFAULT_LIMIT"];
+
+/// `doable --npx -y <pacote> [args]`: o agente roda um MCP de pacote por aqui, e não por `cmd /c npx ...`. O cmd
+/// interpretaria `&`, `%` e `^` dos caminhos (uma pasta "OneDrive - Empresa & Cia" quebraria ou viraria outro comando);
+/// o Rust abre o `npx.cmd` escapando cada argumento. O stdio é o do agente, e o node morre junto com este processo.
+pub fn run_npx(args: &[String]) -> i32 {
+    let valid = matches!(args, [y, package, ..] if y == "-y" && valid_package(package));
+    if !valid {
+        eprintln!("Pedido inválido para o npx.");
+        return 2;
+    }
+    let mut cmd = std::process::Command::new(if cfg!(windows) { "npx.cmd" } else { "npx" });
+    cmd.args(args);
+    process::run_attached(cmd).unwrap_or_else(|e| {
+        eprintln!("Não consegui rodar o npx (o Node.js está instalado?): {e}");
+        1
+    })
+}
+
+/// Como o agente roda um MCP de pacote: no Windows pelo próprio Doable (`run_npx`), fora dele pelo `npx` direto.
+pub fn npx_command(package: &str, args: impl IntoIterator<Item = String>) -> Result<(String, Vec<String>), String> {
+    let mut all = Vec::new();
+    let program = if cfg!(windows) {
+        all.push("--npx".to_owned());
+        std::env::current_exe().map_err(|e| format!("Não achei o executável do Doable: {e}"))?.display().to_string()
+    } else {
+        "npx".to_owned()
+    };
+    all.extend(["-y".to_owned(), package.to_owned()]);
+    all.extend(args);
+    Ok((program, all))
+}
+
+/// O próprio executável do Doable com `--mcp <grupo>`: o MCP embutido não depende de Node nem de download.
+pub fn builtin_command(group: &str, args: &[String]) -> Result<(PathBuf, Vec<String>), String> {
+    let exe = std::env::current_exe().map_err(|e| format!("Não achei o executável do Doable: {e}"))?;
+    let mut all = vec!["--mcp".to_owned(), group.to_owned()];
+    all.extend(args.iter().cloned());
+    Ok((exe, all))
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -78,7 +162,7 @@ pub struct StartInfo {
     pub first_run: bool,
 }
 
-fn valid_id(id: &str) -> bool {
+pub fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 40 && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
@@ -106,11 +190,8 @@ pub fn valid_arg(a: &str) -> bool {
     !a.is_empty() && a.len() <= 200 && a.chars().all(|c| c.is_ascii_alphanumeric() || "._:/=@{}-".contains(c))
 }
 
-fn valid_env_key(k: &str) -> bool {
-    !k.is_empty()
-        && k.len() <= 40
-        && k.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-        && k.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+pub fn valid_env_key(k: &str) -> bool {
+    ALLOWED_ENV.contains(&k)
 }
 
 /// As pastas que os marcadores dos argumentos viram.
@@ -125,7 +206,7 @@ pub struct Folders {
 impl Folders {
     /// As pastas do usuário vêm do Windows, não de `home\Documents`: com o backup do OneDrive ligado, Documentos e
     /// Área de Trabalho ficam dentro da pasta do OneDrive.
-    fn of(app: &AppHandle, data: PathBuf) -> Self {
+    pub fn of(app: &AppHandle, data: PathBuf) -> Self {
         let paths = app.path();
         let home = paths.home_dir().ok().or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from)).unwrap_or_default();
         Self {
@@ -159,139 +240,50 @@ pub fn node_major(version: &str) -> Option<u32> {
 /// O npx só avisa e roda assim mesmo. O Doable para antes: um MCP que move arquivos não deve rodar num Node que o
 /// autor do pacote não cobre, e "atualize o Node.js" é um erro que a pessoa consegue resolver.
 pub fn node_problem(installed: Option<&str>, required: u32) -> Option<String> {
-    let need = format!("Este MCP precisa do Node.js {required} ou mais novo");
+    let need = format!("Para esta ação o Doable usa o Node.js, um programa gratuito, na versão {required} ou mais nova");
+    // O Doable lê o PATH ao abrir: o Node.js recém-instalado só aparece depois de fechar e abrir o app.
+    let how = format!(
+        "Baixe em https://nodejs.org o instalador da versão LTS (a recomendada, se for a {required} ou mais nova), instale, feche o Doable e abra de novo."
+    );
     let Some(version) = installed else {
-        return Some(format!("{need}, e não achei o Node.js neste computador. Instale a versão LTS em https://nodejs.org e tente de novo."));
+        return Some(format!("{need}, e ele não está instalado neste computador. {how}"));
     };
     let have = version.trim().trim_start_matches('v');
-    (node_major(version)? < required)
-        .then(|| format!("{need}, e este computador tem o {have}. Atualize para a versão LTS em https://nodejs.org e tente de novo."))
+    (node_major(version)? < required).then(|| format!("{need}, e este computador tem o Node.js {have}, que é antigo demais. {how}"))
 }
 
 /// O que `node --version` responde neste computador, ou `None` se não há Node.js no PATH.
-async fn installed_node() -> Option<String> {
+pub async fn installed_node() -> Option<String> {
     let mut cmd = Command::new("node");
-    cmd.arg("--version").stdin(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
-    #[cfg(windows)]
-    cmd.creation_flags(0x0800_0000);
-    let out = tokio::time::timeout(Duration::from_secs(15), cmd.output()).await.ok()?.ok()?;
+    cmd.arg("--version");
+    let out = process::output(&mut cmd, Duration::from_secs(15)).await?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
 impl Server {
     async fn request(&self, method: &str, params: Value, timeout: Duration) -> Reply {
-        if !self.alive.load(Ordering::SeqCst) {
-            return Err(self.dead_message());
-        }
-        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
-        let (tx, rx) = oneshot::channel();
-        self.pending.lock().map_err(|_| "estado travado")?.insert(id, tx);
-        self.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })).await?;
-        match tokio::time::timeout(timeout, rx).await {
-            Ok(Ok(reply)) => reply,
-            Ok(Err(_)) => Err(self.dead_message()),
-            Err(_) => {
-                self.pending.lock().ok().map(|mut p| p.remove(&id));
-                Err(format!("O MCP não respondeu em {} s ({method}).", timeout.as_secs()))
-            }
-        }
-    }
-
-    async fn send(&self, msg: Value) -> Result<(), String> {
-        let mut line = serde_json::to_vec(&msg).map_err(|e| e.to_string())?;
-        line.push(b'\n');
-        let mut stdin = self.stdin.lock().await;
-        stdin.write_all(&line).await.map_err(|e| format!("Não consegui falar com o MCP: {e}"))?;
-        stdin.flush().await.map_err(|e| e.to_string())
+        self.rpc.request(method, params, timeout).await.map_err(|e| match e {
+            RpcError::Closed => self.dead_message(),
+            RpcError::Timeout { .. } => format!("A ferramenta não respondeu em {} s ({method}).", timeout.as_secs()),
+            RpcError::Remote { message, .. } if message.is_empty() => "A ferramenta respondeu com um erro.".into(),
+            // O erro vem do pacote de terceiros e pode repetir a chave ou o token que ele recebeu.
+            RpcError::Remote { message, .. } => crate::redact::redact(&message),
+        })
     }
 
     fn dead_message(&self) -> String {
-        let tail: Vec<String> = self.stderr.lock().map(|s| s.iter().rev().take(6).rev().cloned().collect()).unwrap_or_default();
-        if tail.is_empty() { "O MCP fechou sem explicar o motivo.".into() } else { format!("O MCP fechou: {}", tail.join(" | ")) }
+        let tail = self.stderr.reason(6);
+        if tail.is_empty() { "A ferramenta fechou sem explicar o motivo.".into() } else { format!("A ferramenta fechou: {}", tail.join(" | ")) }
     }
 
-    fn fail_all(&self) {
-        let message = self.dead_message();
-        if let Ok(mut pending) = self.pending.lock() {
-            for (_, tx) in pending.drain() {
-                let _ = tx.send(Err(message.clone()));
-            }
-        }
-    }
-}
-
-fn kill_tree(pid: Option<u32>) {
-    #[cfg(windows)]
-    if let Some(pid) = pid {
-        use std::os::windows::process::CommandExt;
-        // O npx abre o node como filho: sem /T sobraria um processo órfão.
-        let _ = std::process::Command::new("taskkill").args(["/T", "/F", "/PID", &pid.to_string()]).creation_flags(0x0800_0000).output();
-    }
-    #[cfg(not(windows))]
-    let _ = pid;
-}
-
-/// Os MCPs morrem junto com o Doable, mesmo quando ele não sai pelo caminho normal: o updater encerra o processo
-/// para instalar a versão nova, e o instalador fecha o app à força. Sem isso o node ficaria rodando sozinho e
-/// prenderia os arquivos da pasta de dados.
-#[cfg(windows)]
-mod job {
-    use std::{ffi::c_void, sync::OnceLock};
-
-    use windows::{
-        Win32::{
-            Foundation::HANDLE,
-            System::JobObjects::{
-                AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-                JobObjectExtendedLimitInformation, SetInformationJobObject,
-            },
-        },
-        core::PCWSTR,
-    };
-
-    struct Job(HANDLE);
-    // O handle só é lido depois de criado, e o Windows aceita usá-lo de qualquer thread.
-    unsafe impl Send for Job {}
-    unsafe impl Sync for Job {}
-
-    static JOB: OnceLock<Option<Job>> = OnceLock::new();
-
-    /// Põe o processo no job do Doable. O handle do job fica aberto até o app acabar; quando o Windows o fecha,
-    /// encerra tudo o que está dentro, inclusive o node que o npx abriu depois (filhos herdam o job).
-    pub fn adopt(process: *mut c_void) {
-        let job = JOB.get_or_init(|| unsafe {
-            let job = CreateJobObjectW(None, PCWSTR::null()).ok()?;
-            let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            let size = size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32;
-            SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info as *const _ as *const c_void, size).ok()?;
-            Some(Job(job))
-        });
-        if let Some(job) = job {
-            unsafe {
-                let _ = AssignProcessToJobObject(job.0, HANDLE(process));
-            }
-        }
+    fn alive(&self) -> bool {
+        self.rpc.is_alive()
     }
 
-    #[cfg(test)]
-    mod tests {
-        use std::os::windows::io::AsRawHandle;
-
-        use windows::{
-            Win32::{Foundation::HANDLE, System::JobObjects::IsProcessInJob},
-            core::BOOL,
-        };
-
-        #[test]
-        fn adopted_process_joins_the_job() {
-            let mut child = std::process::Command::new("cmd").args(["/c", "ping -n 30 127.0.0.1 >nul"]).spawn().expect("cmd");
-            super::adopt(child.as_raw_handle());
-            let job = super::JOB.get().and_then(Option::as_ref).expect("job criado");
-            let mut inside = BOOL(0);
-            unsafe { IsProcessInJob(HANDLE(child.as_raw_handle()), Some(job.0), &mut inside) }.expect("IsProcessInJob");
-            let _ = child.kill();
-            assert!(inside.as_bool());
+    /// Encerra o processo e o que ele abriu (o npx abre o node como filho).
+    fn kill(&self) {
+        if let Ok(mut tree) = self.tree.lock() {
+            tree.kill();
         }
     }
 }
@@ -301,39 +293,43 @@ impl McpHub {
     pub fn stop_all_blocking(&self) {
         if let Ok(servers) = self.servers.try_lock() {
             for running in servers.values() {
-                kill_tree(running.server.pid);
+                running.server.kill();
             }
         }
     }
 }
 
-fn dirs(app: &AppHandle, id: &str) -> Result<(PathBuf, PathBuf, PathBuf), String> {
+pub async fn dirs(app: &AppHandle, id: &str) -> Result<(PathBuf, PathBuf, PathBuf), String> {
     let base = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("mcp");
     let cache = base.join("npm-cache");
     let data = base.join("data").join(id);
     let marker = base.join("installed").join(id);
     for d in [&cache, &data, &base.join("installed")] {
-        std::fs::create_dir_all(d).map_err(|e| format!("Não consegui criar {}: {e}", d.display()))?;
+        tokio::fs::create_dir_all(d).await.map_err(|e| format!("Não consegui criar {}: {e}", d.display()))?;
     }
     Ok((cache, data, marker))
 }
 
 async fn spawn(app: &AppHandle, spec: &McpSpec) -> Result<Arc<Server>, String> {
-    if !valid_id(&spec.id) || !valid_package(&spec.package) {
-        return Err("MCP inválido.".into());
-    }
-    if let Some(bad) = spec.args.iter().find(|a| !valid_arg(a)) {
-        return Err(format!("Argumento não permitido: {bad}"));
-    }
-    if let Some((k, _)) = spec.env.iter().find(|(k, v)| !valid_env_key(k) || !valid_arg(v)) {
-        return Err(format!("Variável de ambiente não permitida: {k}"));
-    }
-    let (cache, data, _) = dirs(app, &spec.id)?;
+    let package = match spec.launch()? {
+        Launch::Package { package, .. } => package,
+        Launch::Builtin { group } => {
+            let (exe, args) = builtin_command(group, &spec.args)?;
+            let mut cmd = Command::new(exe);
+            cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+            for (k, v) in &spec.env {
+                cmd.env(k, v);
+            }
+            let tree = Tree::spawn(&mut cmd).map_err(|e| format!("Não consegui abrir uma ferramenta do próprio Doable: {e}"))?;
+            return Server::attach(tree);
+        }
+    };
+    let (cache, data, _) = dirs(app, &spec.id).await?;
     let folders = Folders::of(app, data);
 
     let program = if cfg!(windows) { "npx.cmd" } else { "npx" };
     let mut cmd = Command::new(program);
-    cmd.arg("-y").arg(&spec.package);
+    cmd.arg("-y").arg(package);
     for a in &spec.args {
         cmd.arg(expand(a, &folders));
     }
@@ -345,78 +341,37 @@ async fn spawn(app: &AppHandle, spec: &McpSpec) -> Result<Arc<Server>, String> {
         .env("npm_config_yes", "true")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
+        .stderr(Stdio::piped());
     for (k, v) in &spec.env {
         cmd.env(k, expand(v, &folders));
     }
-    #[cfg(windows)]
-    cmd.creation_flags(0x0800_0000);
 
-    let mut child = cmd.spawn().map_err(|e| format!("Não consegui rodar o npx (o Node.js está instalado?): {e}"))?;
-    // Logo depois de criar: o cmd do npx leva bem mais que isso para abrir o node, que então já nasce no job.
-    #[cfg(windows)]
-    if let Some(handle) = child.raw_handle() {
-        job::adopt(handle);
-    }
-    let stdin = child.stdin.take().ok_or("sem stdin")?;
-    let stdout = child.stdout.take().ok_or("sem stdout")?;
-    let stderr = child.stderr.take().ok_or("sem stderr")?;
-    let server = Arc::new(Server {
-        stdin: tokio::sync::Mutex::new(stdin),
-        pending: Mutex::new(HashMap::new()),
-        next_id: AtomicU64::new(1),
-        stderr: Mutex::new(VecDeque::new()),
-        alive: AtomicBool::new(true),
-        pid: child.id(),
-        child: tokio::sync::Mutex::new(child),
-    });
-
-    let reader = server.clone();
-    tauri::async_runtime::spawn(async move {
-        let mut lines = BufReader::new(stdout).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
-            let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
-            handle_message(&reader, msg).await;
-        }
-        reader.alive.store(false, Ordering::SeqCst);
-        reader.fail_all();
-    });
-    let errs = server.clone();
-    tauri::async_runtime::spawn(async move {
-        let mut lines = BufReader::new(stderr).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
-            if let Ok(mut tail) = errs.stderr.lock() {
-                tail.push_back(line.chars().take(300).collect());
-                while tail.len() > 40 {
-                    tail.pop_front();
-                }
-            }
-        }
-    });
-    Ok(server)
+    let tree = Tree::spawn(&mut cmd).map_err(|e| format!("Não consegui rodar o npx (o Node.js está instalado?): {e}"))?;
+    Server::attach(tree)
 }
 
-async fn handle_message(server: &Server, msg: Value) {
-    let id = msg.get("id").cloned();
-    if let Some(method) = msg.get("method").and_then(Value::as_str) {
-        // Pedido do servidor para o cliente. Notificações (sem id) são ignoradas.
-        let Some(id) = id else { return };
-        let reply = match method {
-            "ping" => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
-            "roots/list" => json!({ "jsonrpc": "2.0", "id": id, "result": { "roots": [] } }),
-            _ => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "Não suportado pelo Doable" } }),
-        };
-        let _ = server.send(reply).await;
-        return;
+impl Server {
+    /// Liga o JSON-RPC nos pipes de um processo já aberto e responde aos pedidos que o servidor faz ao cliente.
+    fn attach(mut tree: Tree) -> Result<Arc<Self>, String> {
+        let stdin = tree.stdin.take().ok_or("sem stdin")?;
+        let stdout = tree.stdout.take().ok_or("sem stdout")?;
+        let stderr = StderrTail::collect(&mut tree);
+        let (rpc, mut incoming) = Rpc::spawn(stdin, stdout);
+
+        // Notificações são ignoradas.
+        let responder = rpc.clone();
+        tokio::spawn(async move {
+            while let Some(message) = incoming.recv().await {
+                let Incoming::Request { id, method, .. } = message else { continue };
+                let _ = match method.as_str() {
+                    "ping" => responder.respond(id, json!({})).await,
+                    "roots/list" => responder.respond(id, json!({ "roots": [] })).await,
+                    _ => responder.respond_error(id, -32601, "Não suportado pelo Doable").await,
+                };
+            }
+        });
+        Ok(Arc::new(Server { rpc, stderr, tree: Mutex::new(tree) }))
     }
-    let Some(n) = id.as_ref().and_then(Value::as_u64) else { return };
-    let Some(tx) = server.pending.lock().ok().and_then(|mut p| p.remove(&n)) else { return };
-    let reply = match msg.get("error") {
-        Some(err) => Err(err.get("message").and_then(Value::as_str).unwrap_or("erro do MCP").to_owned()),
-        None => Ok(msg.get("result").cloned().unwrap_or(Value::Null)),
-    };
-    let _ = tx.send(reply);
 }
 
 async fn handshake(server: &Server) -> Result<(Value, Vec<Value>), String> {
@@ -428,7 +383,7 @@ async fn handshake(server: &Server) -> Result<(Value, Vec<Value>), String> {
             Duration::from_secs(240),
         )
         .await?;
-    server.send(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).await?;
+    server.rpc.notify("notifications/initialized", Value::Null).await.map_err(|_| server.dead_message())?;
     let mut tools = vec![];
     let mut cursor: Option<String> = None;
     for _ in 0..20 {
@@ -451,26 +406,33 @@ pub async fn mcp_start(app: AppHandle, hub: State<'_, McpHub>, spec: McpSpec) ->
     let gate = hub.starting.lock().map_err(|_| "estado travado")?.entry(spec.id.clone()).or_default().clone();
     let _starting = gate.lock().await;
     if let Some(running) = hub.servers.lock().await.get(&spec.id)
-        && running.server.alive.load(Ordering::SeqCst)
+        && running.server.alive()
     {
         return Ok(running.info.clone());
     }
-    if let Some(problem) = node_problem(installed_node().await.as_deref(), spec.node) {
-        return Err(problem);
-    }
+    let package = match spec.launch()? {
+        Launch::Package { package, node } => {
+            if let Some(problem) = node_problem(installed_node().await.as_deref(), node) {
+                return Err(problem);
+            }
+            Some(package.to_owned())
+        }
+        Launch::Builtin { .. } => None,
+    };
     let started = Instant::now();
-    let (_, _, marker) = dirs(&app, &spec.id)?;
-    let first_run = !marker.exists();
+    let (_, _, marker) = dirs(&app, &spec.id).await?;
+    let first_run = package.is_some() && !tokio::fs::try_exists(&marker).await.unwrap_or(false);
     let server = spawn(&app, &spec).await?;
     let (init, tools) = match handshake(&server).await {
         Ok(ok) => ok,
         Err(e) => {
-            kill_tree(server.pid);
-            let _ = server.child.lock().await.kill().await;
+            server.kill();
             return Err(e);
         }
     };
-    let _ = std::fs::write(&marker, &spec.package);
+    if let Some(package) = &package {
+        let _ = tokio::fs::write(&marker, package).await;
+    }
     let info = StartInfo {
         tools,
         instructions: init.get("instructions").and_then(Value::as_str).map(str::to_owned),
@@ -485,27 +447,85 @@ pub async fn mcp_start(app: AppHandle, hub: State<'_, McpHub>, spec: McpSpec) ->
 
 #[tauri::command]
 pub async fn mcp_call(hub: State<'_, McpHub>, id: String, name: String, arguments: Value) -> Result<Value, String> {
-    let server = hub.servers.lock().await.get(&id).map(|running| running.server.clone()).ok_or("Este MCP não está rodando.")?;
+    let server = hub.servers.lock().await.get(&id).map(|running| running.server.clone()).ok_or("Esta ferramenta não está aberta.")?;
     let arguments = if arguments.is_object() { arguments } else { json!({}) };
-    server.request("tools/call", json!({ "name": name, "arguments": arguments }), Duration::from_secs(300)).await
+    let result = server.request("tools/call", json!({ "name": name, "arguments": arguments }), Duration::from_secs(300)).await?;
+    Ok(redact_tool_error(result))
+}
+
+/// Uma ferramenta que falhou responde com `isError` e o motivo em texto, que pode repetir a chave que ela recebeu. O
+/// resultado de sucesso fica como veio: é o conteúdo que a pessoa pediu.
+fn redact_tool_error(mut result: Value) -> Value {
+    if result["isError"] == true
+        && let Some(content) = result.get_mut("content").and_then(Value::as_array_mut)
+    {
+        for item in content {
+            if let Some(redacted) = item.get("text").and_then(Value::as_str).map(crate::redact::redact) {
+                item["text"] = Value::String(redacted);
+            }
+        }
+    }
+    result
 }
 
 #[tauri::command]
 pub async fn mcp_stop(hub: State<'_, McpHub>, id: String) -> Result<(), String> {
     let Some(Running { server, .. }) = hub.servers.lock().await.remove(&id) else { return Ok(()) };
-    kill_tree(server.pid);
-    let _ = server.child.lock().await.kill().await;
+    server.kill();
     Ok(())
 }
 
 #[tauri::command]
 pub async fn mcp_running(hub: State<'_, McpHub>) -> Result<Vec<String>, String> {
-    Ok(hub.servers.lock().await.iter().filter(|(_, r)| r.server.alive.load(Ordering::SeqCst)).map(|(id, _)| id.clone()).collect())
+    Ok(hub.servers.lock().await.iter().filter(|(_, r)| r.server.alive()).map(|(id, _)| id.clone()).collect())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Um MCP mínimo: lista ferramentas em duas páginas, ecoa, pergunta `roots/list` ao cliente e morre quando pedido.
+    const FAKE_MCP: &str = r#"
+const rl = require("readline").createInterface({ input: process.stdin });
+const send = m => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n");
+let waiting = null;
+rl.on("line", line => {
+  const m = JSON.parse(line);
+  if (m.method === "initialize") send({ id: m.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "teste", version: "1" } } });
+  else if (m.method === "tools/list") send({ id: m.id, result: m.params && m.params.cursor ? { tools: [{ name: "b" }] } : { tools: [{ name: "a" }], nextCursor: "2" } });
+  else if (m.method === "tools/call" && m.params.name === "eco") send({ id: m.id, result: { content: [{ type: "text", text: "eco " + m.params.arguments.x }] } });
+  else if (m.method === "tools/call" && m.params.name === "raizes") { waiting = m.id; send({ id: 9999, method: "roots/list" }); }
+  else if (m.method === "tools/call" && m.params.name === "morrer") throw new Error("falhou de propósito");
+  else if (m.id === 9999 && !m.method) send({ id: waiting, result: m.result });
+});
+"#;
+
+    /// O caminho de verdade (processo, pipes, JSON-RPC, stderr) com um MCP de mentira: não baixa nada.
+    #[tokio::test]
+    async fn talks_to_a_real_process() {
+        if installed_node().await.is_none() {
+            return;
+        }
+        let script = std::env::temp_dir().join(format!("doable-fake-mcp-{}.js", std::process::id()));
+        std::fs::write(&script, FAKE_MCP).unwrap();
+        let mut cmd = Command::new("node");
+        cmd.arg(&script).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let server = Server::attach(Tree::spawn(&mut cmd).unwrap()).unwrap();
+        let (init, tools) = handshake(&server).await.unwrap();
+        assert_eq!(init["serverInfo"]["name"], "teste");
+        assert_eq!(tools.iter().map(|t| t["name"].as_str().unwrap()).collect::<Vec<_>>(), ["a", "b"]);
+
+        let call = |name: &str, args: Value| server.request("tools/call", json!({ "name": name, "arguments": args }), Duration::from_secs(10));
+        assert_eq!(call("eco", json!({ "x": "oi" })).await.unwrap()["content"][0]["text"], "eco oi");
+        assert_eq!(call("raizes", json!({})).await.unwrap(), json!({ "roots": [] }));
+
+        let died = call("morrer", json!({})).await.unwrap_err();
+        // A causa, não a pilha que o Node imprime depois dela.
+        assert!(died.starts_with("A ferramenta fechou") && died.contains("Error: falhou de propósito"), "{died}");
+        assert!(!died.contains("node:internal"), "{died}");
+        assert!(!server.alive());
+        let _ = std::fs::remove_file(script);
+    }
 
     #[test]
     fn package_names() {
@@ -523,11 +543,85 @@ mod tests {
         }
     }
 
+    fn spec(value: Value) -> McpSpec {
+        serde_json::from_value(value).expect("spec")
+    }
+
+    #[test]
+    fn specs_are_package_or_builtin() {
+        assert_eq!(spec(json!({ "id": "pc", "builtin": "pc" })).launch(), Ok(Launch::Builtin { group: "pc" }));
+        assert_eq!(spec(json!({ "id": "arquivos", "builtin": "files", "args": ["--read-only"] })).launch(), Ok(Launch::Builtin { group: "files" }));
+        assert_eq!(
+            spec(json!({ "id": "agenticdisk", "package": "agenticdisk@1.2.0", "node": 18, "args": ["mcp"] })).launch(),
+            Ok(Launch::Package { package: "agenticdisk@1.2.0", node: 18 })
+        );
+        for bad in [
+            json!({ "id": "x" }),
+            json!({ "id": "x", "builtin": "pc", "package": "agenticdisk", "node": 18 }),
+            json!({ "id": "x", "builtin": "shell" }),
+            json!({ "id": "x", "builtin": "pc", "args": ["--outra-coisa"] }),
+            json!({ "id": "x", "builtin": "pc", "env": { "path": "x" } }),
+            json!({ "id": "X Y", "builtin": "pc" }),
+            json!({ "id": "x", "package": "agenticdisk" }),
+            json!({ "id": "x", "package": "foo&calc", "node": 18 }),
+            json!({ "id": "x", "package": "agenticdisk", "node": 18, "args": ["a b"] }),
+        ] {
+            assert!(spec(bad.clone()).launch().is_err(), "{bad}");
+        }
+        let (exe, args) = builtin_command("net", &["--read-only".into()]).unwrap();
+        assert!(exe.is_file());
+        assert_eq!(args, ["--mcp", "net", "--read-only"]);
+    }
+
     #[test]
     fn args_and_placeholders() {
         assert!(valid_arg("mcp") && valid_arg("{downloads}") && valid_arg("--port=3000") && valid_arg("--read-only"));
         assert!(!valid_arg("a b") && !valid_arg("x&y") && !valid_arg("\"q\"") && !valid_arg("%PATH%"));
         assert!(!valid_env_key("path") && valid_env_key("AGENTICDISK_HOME") && valid_env_key("DDG_MAX_RESULTS"));
+    }
+
+    /// Variáveis que trocam o programa que roda (ou o que ele carrega) nunca passam, mesmo bem escritas.
+    #[test]
+    fn env_is_an_allow_list() {
+        for bad in [
+            "NODE_OPTIONS",
+            "NODE_PATH",
+            "PATH",
+            "PATHEXT",
+            "COMSPEC",
+            "NPM_CONFIG_PREFIX",
+            "npm_config_registry",
+            "PYTHONPATH",
+            "PYTHONSTARTUP",
+            "LD_PRELOAD",
+            "OUTRA",
+        ] {
+            assert!(!valid_env_key(bad), "{bad}");
+            let err = spec(json!({ "id": "x", "package": "agenticdisk", "node": 18, "env": HashMap::from([(bad, "x")]) })).launch().unwrap_err();
+            assert!(err.contains(bad), "{err}");
+        }
+        assert!(spec(json!({ "id": "x", "package": "agenticdisk", "node": 18, "env": { "AGENTICDISK_HOME": "{data}" } })).launch().is_ok());
+    }
+
+    #[test]
+    fn tool_errors_are_redacted() {
+        let failed = json!({ "isError": true, "content": [{ "type": "text", "text": "401: token=abc123 inválido" }] });
+        assert_eq!(redact_tool_error(failed)["content"][0]["text"], "401: token=[oculto] inválido");
+        let ok = json!({ "content": [{ "type": "text", "text": "token=abc123" }] });
+        assert_eq!(redact_tool_error(ok.clone()), ok);
+    }
+
+    #[test]
+    fn npx_requests() {
+        assert_eq!(run_npx(&["calc".into()]), 2);
+        assert_eq!(run_npx(&["-y".into(), "foo&calc".into()]), 2);
+        let (program, args) = npx_command("agenticdisk@1.2.0", ["mcp".to_owned()]).unwrap();
+        if cfg!(windows) {
+            assert!(program.ends_with(".exe"), "{program}");
+            assert_eq!(args, ["--npx", "-y", "agenticdisk@1.2.0", "mcp"]);
+        } else {
+            assert_eq!((program.as_str(), args.as_slice()), ("npx", &["-y".to_owned(), "agenticdisk@1.2.0".into(), "mcp".into()][..]));
+        }
     }
 
     #[test]
@@ -536,8 +630,10 @@ mod tests {
         assert_eq!(node_major("22.23.4"), None);
         assert!(node_problem(Some("v24.0.0"), 24).is_none() && node_problem(Some("v26.1.0"), 24).is_none());
         let old = node_problem(Some("v22.23.4"), 24).expect("Node antigo");
-        assert!(old.contains("Node.js 24") && old.contains("tem o 22.23.4"), "{old}");
-        assert!(node_problem(None, 18).expect("sem Node").contains("não achei o Node.js"));
+        assert!(old.contains("versão 24 ou mais nova") && old.contains("tem o Node.js 22.23.4") && old.contains("https://nodejs.org"), "{old}");
+        let missing = node_problem(None, 18).expect("sem Node");
+        assert!(missing.contains("não está instalado") && missing.contains("https://nodejs.org"), "{missing}");
+        assert!(!old.contains("MCP") && !missing.contains("MCP"));
         // Resposta que não dá para ler não barra ninguém: o npx tenta.
         assert!(node_problem(Some("esquisito"), 24).is_none());
     }

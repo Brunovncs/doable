@@ -14,29 +14,36 @@ export interface Category {
   name: string;
 }
 
-/** Um servidor MCP que o agente instala quando uma ação precisa dele. Tudo aqui é simulado. */
+/** Os grupos de ferramentas que o próprio Doable serve como MCP (`doable --mcp <grupo>`, em src-tauri). */
+export type BuiltinGroup = "pc" | "net" | "files" | "docs" | "printers" | "link" | "calendar";
+
+/**
+ * Como o Doable roda o MCP no app desktop. `npm`: um pacote público com `npx -y <package>`, numa versão fixada.
+ * `builtin`: um grupo de ferramentas do próprio Doable, sem baixar nada. Argumentos e variáveis aceitam {data},
+ * {home}, {downloads}, {documents} e {desktop}.
+ */
+export type McpRuntime =
+  | {
+      kind: "npm";
+      package: string;
+      /** Versão principal mínima do Node.js, a que o pacote declara em `engines` na versão fixada. Abaixo dela o Doable não roda o MCP. */
+      node: number;
+      args?: string[];
+      env?: Record<string, string>;
+      /** As únicas ferramentas entregues ao modelo. Sem isto, todas as que o MCP anunciar. */
+      offer?: string[];
+    }
+  | { kind: "builtin"; group: BuiltinGroup; args?: string[]; offer?: string[] };
+
+/** Um servidor MCP que uma ação usa. Todos rodam de verdade no app desktop. */
 export interface Mcp {
   id: string;
   name: string;
   publisher: string;
   verified: boolean;
   description: string;
-  /** Como o agente instala: comando local ou URL de servidor remoto. */
-  install: { kind: "npx" | "uvx" | "remoto"; target: string };
   tools: string[];
-  /**
-   * MCP público que o Doable roda de verdade no app desktop, com `npx -y <package>`.
-   * Argumentos e variáveis aceitam {data}, {home}, {downloads}, {documents} e {desktop}.
-   */
-  runtime?: {
-    package: string;
-    /** Versão principal mínima do Node.js, a que o pacote declara em `engines` na versão fixada. Abaixo dela o Doable não roda o MCP. */
-    node: number;
-    args?: string[];
-    env?: Record<string, string>;
-    /** As únicas ferramentas entregues ao modelo. Sem isto, todas as que o MCP anunciar. */
-    offer?: string[];
-  };
+  runtime: McpRuntime;
   /** Ferramentas que só leem, para MCPs que não informam `readOnlyHint`. As outras pedem confirmação. */
   readOnly?: string[];
   /** O que aparece na conversa enquanto cada ferramenta roda, no lugar do nome técnico dela. */
@@ -45,15 +52,9 @@ export interface Mcp {
 
 export type Tone = "success" | "warning" | "danger" | "neutral";
 
-export interface SimResultItem {
-  label: string;
-  value: string;
-  tone?: Tone;
-}
-
 /**
  * Um bloco visual na conversa, no lugar de mais uma linha de "usei a ferramenta tal": medidores, a divisão do
- * disco, uma lista curta ou um veredito. Vem do roteiro simulado ou é montado do resultado de uma ferramenta real.
+ * disco, uma lista curta ou um veredito. Montado do resultado de uma ferramenta.
  */
 export type Visual =
   | { type: "meters"; title: string; items: { label: string; percent: number; caption: string; tone?: Tone }[] }
@@ -83,21 +84,6 @@ export interface InputField {
   note: string;
 }
 
-/** Roteiro da execução simulada de uma ação. */
-export interface ActionSim {
-  /**
-   * Pedido feito antes das ferramentas. Uma senha (`secret`) troca o resto do roteiro pelo resultado da consulta.
-   * Um texto (`message`) também é pedido pela IA local antes de o modelo começar, e entra no prompt como dado.
-   */
-  input?: InputField;
-  tools: { name: string; label: string }[];
-  /** Blocos mostrados depois das ferramentas, antes da explicação. */
-  visuals?: Visual[];
-  explanation: string;
-  approval?: { title: string; detail: string; items?: { label: string; meta?: string }[]; doneText: string; deniedText: string };
-  result: { title: string; items: SimResultItem[] };
-}
-
 export interface Action {
   id: string;
   name: string;
@@ -107,23 +93,27 @@ export interface Action {
   icon: string;
   publisher: string;
   verified: boolean;
-  installs: number;
-  rating: number;
-  isNew?: boolean;
   mcps: string[];
   /** Passos específicos que o prompt pede ao agente, além da instalação e das regras de segurança. */
   steps: string[];
-  /** O que o usuário precisa saber antes de rodar, em linguagem simples. */
-  access: string[];
+  /** O que a ação pode ver e fazer, em linguagem simples, como as permissões de um app de celular. */
+  can: string[];
+  /**
+   * O que ela nunca faz, além de mudar algo sem confirmação (que vale para todas e a tela já mostra). Só o que o
+   * Doable garante: a pasta do MCP, o modo só leitura, o que é enviado.
+   */
+  never: string[];
   tags: string[];
-  sim: ActionSim;
+  /**
+   * Pedido feito antes de a IA começar. Um texto (`message`: um link, uma mensagem suspeita, um caminho) entra no
+   * prompt como dado. Uma senha (`secret`) é pedida pela ferramenta password_check e nunca chega à IA.
+   */
+  input?: InputField;
 }
 
 export interface Collection {
   id: string;
   name: string;
   description: string;
-  author: string;
   actionIds: string[];
-  installs: number;
 }

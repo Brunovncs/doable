@@ -8,8 +8,6 @@ export interface LocalRuntime {
   how: string;
   /** Como ligar o servidor, quando o Doable não encontra o programa. */
   start: string;
-  /** Modelos mostrados na detecção simulada do navegador. */
-  sampleModels: string[];
 }
 
 export const localRuntimes: LocalRuntime[] = [
@@ -20,7 +18,6 @@ export const localRuntimes: LocalRuntime[] = [
     requires: "LM Studio com o servidor local ligado.",
     how: "O Doable fala com o servidor do LM Studio neste computador. Dá para baixar, carregar e descarregar modelos daqui mesmo.",
     start: "Abra o LM Studio e ligue o servidor na aba Developer, ou rode lms server start.",
-    sampleModels: ["qwen3.6-35b-a3b", "google/gemma-4-26b-a4b-qat", "openai/gpt-oss-20b"],
   },
   {
     id: "ollama",
@@ -29,7 +26,6 @@ export const localRuntimes: LocalRuntime[] = [
     requires: "Ollama instalado, com um modelo baixado.",
     how: "O Doable usa a API do Ollama neste computador. Os modelos são baixados pelo próprio Ollama (ollama pull).",
     start: "Instale o Ollama e baixe um modelo com ollama pull qwen3.5:9b.",
-    sampleModels: ["qwen3.6:35b-a3b", "gemma4:26b-a4b-it-qat", "gpt-oss:20b", "qwen3.5:9b"],
   },
 ];
 
@@ -45,7 +41,7 @@ export interface RecommendedModel {
   why: string;
 }
 
-/** Modelos indicados para o Doable, do mais forte ao mais leve. Pesquisa de 08/11/2026 (docs/05-ia-local.md). */
+/** Modelos indicados para o Doable, do mais forte ao mais leve. Pesquisa de 08/11/2026. */
 export const recommendedModels: RecommendedModel[] = [
   { download: "qwen/qwen3.6-35b-a3b", match: "qwen3.6-35b-a3b", name: "Qwen3.6 35B A3B", sizeGb: 20.4, why: "O melhor em ferramentas. Acertou todas no teste do Doable." },
   { download: "google/gemma-4-26b-a4b-qat", match: "gemma-4-26b-a4b", name: "Gemma 4 26B A4B QAT", sizeGb: 15.6, why: "Rápido e o melhor em português." },

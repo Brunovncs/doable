@@ -1,17 +1,19 @@
 import { Server } from "lucide-react";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import { TitleWithInfo } from "@/components/InfoTip";
 import { UsageCard } from "@/components/UsageCard";
 import { LocalSetup } from "@/components/local/LocalSetup";
+import { TechDetails } from "@/components/TechDetails";
 import { UpdateSettings } from "@/update/UpdateSettings";
-import { desktop } from "@/agent/bridge";
+import { cloudKeyDelete, desktop } from "@/agent/bridge";
 import { stopAllMcps, stopMcp } from "@/agent/mcps";
-import { ConfirmMorph } from "@/components/arc/confirm-morph/confirm-morph";
 import { Input } from "@/components/arc/input/input";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { ThemeSwitch } from "@/components/arc/theme-switch/theme-switch";
 import { mcpById } from "@/data/catalog";
+import { byokProviders, type CloudProvider } from "@/data/connections";
 import { installLine } from "@/data/prompt";
-import { useStore } from "@/state/context";
+import { useDispatch, useStoreSelector } from "@/state/context";
 import type { Settings as SettingsType } from "@/state/types";
 import page from "./page.module.css";
 import styles from "./Settings.module.css";
@@ -24,23 +26,29 @@ const accents: { value: SettingsType["accent"]; label: string }[] = [
   { value: "neutral", label: "Neutro" },
 ];
 
+/** Todas as chaves que o Doable pode ter guardado no Gerenciador de Credenciais do Windows. */
+const cloudProviders: CloudProvider[] = ["openrouter", ...byokProviders.map(p => p.value)];
+
 export function Settings() {
-  const { state, dispatch } = useStore();
+  const mode = useStoreSelector(s => s.connection.mode);
+  const installedMcps = useStoreSelector(s => s.installedMcps);
+  const settings = useStoreSelector(s => s.settings);
+  const dispatch = useDispatch();
 
   return (
-    <div className={`${page.stack} ${styles.narrow}`}>
+    <div className={`${page.stack} ${page.narrow}`}>
       <header className={page.header}>
         <h1 className={page.title}>Configurações</h1>
       </header>
 
       <section className={page.section} aria-labelledby="exec">
         <h2 id="exec" className={page.sectionTitle}>
-          Como as ações rodam
+          Sua IA
         </h2>
-        <UsageCard showLinks />
+        <UsageCard />
       </section>
 
-      {state.connection.mode === "local" && (
+      {mode === "local" && (
         <section className={page.section} aria-label="IA local">
           <LocalSetup />
         </section>
@@ -50,12 +58,12 @@ export function Settings() {
         <TitleWithInfo
           id="mcps"
           className={page.sectionTitle}
-          title="MCPs instalados"
-          info="O agente instala estes servidores quando uma ação precisa. Remover não desinstala nenhuma ação: o agente instala de novo quando for preciso."
+          title="Ferramentas"
+          info="As ferramentas que as suas ações já usaram. Remover não tira nenhuma ação: ela prepara a ferramenta de novo quando precisar."
         />
-        {state.installedMcps.length ? (
+        {installedMcps.length ? (
           <div className={page.group}>
-            {state.installedMcps.map(id => {
+            {installedMcps.map(id => {
               const mcp = mcpById.get(id);
               if (!mcp) return null;
               return (
@@ -63,18 +71,20 @@ export function Settings() {
                   <Server size={20} strokeWidth={1.75} className={page.rowIcon} aria-hidden="true" />
                   <div className={page.rowMain}>
                     <span className={page.rowTitle}>{mcp.name}</span>
-                    <code className={styles.command}>{installLine(mcp)}</code>
+                    <span className={page.rowDetail}>{mcp.description}</span>
+                    <TechDetails>
+                      <code>{installLine(mcp)}</code>
+                    </TechDetails>
                   </div>
-                  <ConfirmMorph
+                  <ConfirmButton
                     label="Remover"
-                    prompt="Remover MCP?"
+                    prompt="Remover a ferramenta?"
                     confirmLabel="Remover"
-                    cancelLabel="Cancelar"
                     doneLabel="Removido"
                     onConfirm={() => {
                       dispatch({ type: "removeMcp", id });
                       // Um MCP de verdade também para de rodar; o pacote fica no cache do Doable para reinstalar rápido.
-                      if (desktop && mcp.runtime) void stopMcp(id);
+                      void stopMcp(id);
                     }}
                   />
                 </div>
@@ -82,7 +92,7 @@ export function Settings() {
             })}
           </div>
         ) : (
-          <p className={page.sectionHint}>Nenhum MCP instalado ainda.</p>
+          <p className={page.sectionHint}>Nenhuma ainda. Elas aparecem aqui quando uma ação usa.</p>
         )}
       </section>
 
@@ -98,12 +108,12 @@ export function Settings() {
               <span id="theme-label" className={page.rowTitle}>
                 Tema
               </span>
-              <span className={page.rowDetail}>{state.settings.theme === "dark" ? "Escuro" : "Claro"}</span>
+              <span className={page.rowDetail}>{settings.theme === "dark" ? "Escuro" : "Claro"}</span>
             </div>
             <ThemeSwitch
-              theme={state.settings.theme}
+              theme={settings.theme}
               iconOnly
-              label={state.settings.theme === "dark" ? "Usar tema claro" : "Usar tema escuro"}
+              label={settings.theme === "dark" ? "Usar tema claro" : "Usar tema escuro"}
               onThemeChange={next => dispatch({ type: "updateSettings", settings: { theme: next } })}
             />
           </div>
@@ -114,7 +124,7 @@ export function Settings() {
             <SegmentedControl
               label="Cor de destaque"
               options={accents}
-              value={state.settings.accent}
+              value={settings.accent}
               onValueChange={value => dispatch({ type: "updateSettings", settings: { accent: value as SettingsType["accent"] } })}
             />
           </div>
@@ -128,32 +138,37 @@ export function Settings() {
         <div className={styles.field}>
           <Input
             label="Como devemos te chamar"
-            description="Aparece na saudação da home."
+            description="Aparece na saudação do início."
             placeholder="Seu nome"
-            value={state.settings.name}
+            value={settings.name}
             onChange={event => dispatch({ type: "updateSettings", settings: { name: event.target.value } })}
           />
         </div>
       </section>
 
-      <section className={page.section} aria-labelledby="data">
-        <TitleWithInfo
-          id="data"
-          className={page.sectionTitle}
-          title="Dados da demonstração"
-          info="Volta às ações, categorias e configurações iniciais, apaga o histórico e mostra a tela de boas-vindas de novo."
-        />
+      <section className={page.section} aria-labelledby="reset">
+        <div className={page.header}>
+          <h2 id="reset" className={page.sectionTitle}>
+            Recomeçar do zero
+          </h2>
+          <p className={page.sectionHint}>
+            Desconecta a IA, apaga as chaves de API guardadas no Windows, o histórico e as suas categorias, e volta as ações e as configurações ao início.
+          </p>
+        </div>
         <div>
-          <ConfirmMorph
-            label="Restaurar demonstração"
-            prompt="Restaurar tudo?"
-            confirmLabel="Restaurar"
-            cancelLabel="Cancelar"
-            doneLabel="Restaurado"
+          <ConfirmButton
+            label="Recomeçar"
+            prompt="Apagar tudo, até as chaves de API?"
+            confirmLabel="Recomeçar"
+            doneLabel="Pronto"
             onConfirm={() => {
               dispatch({ type: "reset" });
-              // Os MCPs de verdade saem da lista de instalados, então também param de rodar.
-              if (desktop) void stopAllMcps();
+              // As ferramentas saem da lista de instaladas, então também param de rodar. As chaves ficam no cofre do
+              // Windows, fora do estado: sem apagar lá, "do zero" deixaria a chave da pessoa guardada.
+              if (desktop) {
+                void stopAllMcps();
+                for (const provider of cloudProviders) void cloudKeyDelete(provider).catch(() => undefined);
+              }
             }}
           />
         </div>

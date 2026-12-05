@@ -112,29 +112,42 @@
   margin-top: auto;
 }
 
+/* Mesma altura e cantos do botão de tema ao lado. */
 .agent {
   display: flex;
   flex: 1;
   min-width: 0;
+  height: 38px;
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
+  gap: var(--space-2);
+  padding: 0 var(--space-3) 0 8px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: 12px;
+  color: var(--foreground);
   text-decoration: none;
 }
 
-.dot {
-  width: 8px;
-  height: 8px;
-  flex: none;
-  border-radius: var(--radius-pill);
-  background: var(--success);
+button.agent {
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-standard);
 }
 
-.agentText {
-  display: grid;
-  min-width: 0;
+@media (hover: hover) and (pointer: fine) {
+  button.agent:hover {
+    border-color: var(--border-strong);
+  }
+}
+
+button.agent[data-state="open"] {
+  border-color: var(--accent);
+}
+
+.agent svg {
+  flex: none;
+  color: var(--text-secondary);
 }
 
 .agentName {
@@ -145,14 +158,19 @@
   white-space: nowrap;
 }
 
-.agentStatus {
+.agent[data-ready="false"] .agentName {
   color: var(--text-muted);
-  font-size: var(--text-xs);
 }
 
+/* Posicionado para segurar os rótulos de leitor de tela (position: absolute) dos componentes: sem isso, um que
+   ficasse abaixo da dobra esticava a janela, e ela rolava junto com o conteúdo. */
 .main {
+  position: relative;
   min-width: 0;
   overflow-y: auto;
+  /* As páginas medem a altura visível em cqh (a conversa usa para deixar o campo de texto embaixo). O tamanho vem da
+     grade, nunca do conteúdo, então a contenção não muda nada no layout. */
+  container-type: size;
 }
 
 .page {
@@ -193,16 +211,14 @@
   }
 
   .navItem {
+    position: relative;
+    flex: 1 1 0;
     flex-direction: column;
     gap: 2px;
     justify-content: center;
+    min-width: 0;
     padding: var(--space-1) var(--space-2);
     font-size: var(--text-xs);
-  }
-
-  .navItem {
-    flex: 1 1 0;
-    min-width: 0;
   }
 
   .navLabel {
@@ -241,7 +257,18 @@
 }
 
 .update {
+  display: grid;
+  gap: var(--space-2);
   margin-top: auto;
+}
+
+.storageWarning {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
 }
 
 /* Com o aviso de atualização à mostra, ele empurra o rodapé; sem ele, o rodapé volta a descer sozinho. */

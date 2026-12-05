@@ -3,15 +3,16 @@ import { BadgeCheck, Server } from "lucide-react";
 import { ActionCard } from "@/components/ActionCard";
 import { TitleWithInfo } from "@/components/InfoTip";
 import { CollectionCard } from "@/components/CollectionCard";
+import { TechDetails } from "@/components/TechDetails";
 import { Badge } from "@/components/arc/badge/badge";
 import { ChipGroup } from "@/components/arc/chip-group/chip-group";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { SearchField } from "@/components/arc/search-field/search-field";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
-import { actionTier, categories, collections, mcps, rankedActions } from "@/data/catalog";
+import { actionTier, categories, collections, mcps, rankedActions, recommendedActions, recommendedIds } from "@/data/catalog";
 import { installLine } from "@/data/prompt";
 import { navigate } from "@/lib/router";
-import { useStore } from "@/state/context";
+import { useStoreSelector } from "@/state/context";
 import page from "./page.module.css";
 import styles from "./Marketplace.module.css";
 
@@ -20,20 +21,24 @@ type Tab = "acoes" | "colecoes" | "mcps";
 const tabs = [
   { value: "acoes", label: "Ações" },
   { value: "colecoes", label: "Coleções" },
-  { value: "mcps", label: "MCPs" },
+  { value: "mcps", label: "Ferramentas" },
 ];
 
-/** Prateleiras do marketplace, na ordem de `rankedActions`: o que mexe no computador primeiro. */
+/**
+ * Prateleiras da loja: as recomendadas (os pedidos mais comuns) primeiro e depois o resto, na ordem de
+ * `rankedActions`, com o que mexe no computador antes da internet. Uma ação aparece numa prateleira só.
+ */
+const others = rankedActions.filter(a => !recommendedIds.includes(a.id));
 const shelves = [
-  { id: "no-pc", title: "No seu computador", tiers: [0, 1] },
-  { id: "internet", title: "Internet e dia a dia", tiers: [2, 3] },
-  { id: "mais", title: "Mais ações", tiers: [4] },
+  { id: "recomendadas", title: "Recomendadas", hint: "As mais pedidas para o dia a dia no computador.", list: recommendedActions },
+  { id: "no-pc", title: "No seu computador", list: others.filter(a => actionTier(a) <= 1) },
+  { id: "internet", title: "Internet e dia a dia", list: others.filter(a => actionTier(a) >= 2) },
 ];
 
 const normalize = (text: string) => text.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 export function Marketplace({ tab }: { tab: Tab }) {
-  const { state } = useStore();
+  const installedMcps = useStoreSelector(s => s.installedMcps);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string[]>([]);
   const q = normalize(query.trim());
@@ -46,9 +51,9 @@ export function Marketplace({ tab }: { tab: Tab }) {
       }),
     [q, category],
   );
-  const filteredCollections = collections.filter(c => !q || normalize([c.name, c.description, c.author].join(" ")).includes(q));
-  // MCPs que o app roda de verdade primeiro; os de demonstração por último.
-  const filteredMcps = mcps.filter(m => !q || normalize([m.name, m.description, m.publisher, ...m.tools].join(" ")).includes(q)).sort((a, b) => Number(!a.runtime) - Number(!b.runtime));
+  const filteredCollections = collections.filter(c => !q || normalize([c.name, c.description].join(" ")).includes(q));
+  // As ferramentas embutidas no Doable primeiro; as baixadas do npm depois.
+  const filteredMcps = mcps.filter(m => !q || normalize([m.name, m.description, m.publisher, ...m.tools].join(" ")).includes(q));
   const browsing = !q && !category[0];
 
   return (
@@ -57,10 +62,9 @@ export function Marketplace({ tab }: { tab: Tab }) {
         <TitleWithInfo
           as="h1"
           className={page.title}
-          title="Marketplace"
-          info="Cada ação é um prompt que diz ao agente o que fazer e quais MCPs instalar para isso. Instalar uma ação só a coloca na sua home."
+          title="Loja"
+          info="Adicionar uma ação só a coloca nas suas ações. Ela não instala nada no computador."
         />
-        <p className={page.lead}>Ações prontas para instalar.</p>
       </header>
 
       <div className={styles.controls}>
@@ -68,8 +72,8 @@ export function Marketplace({ tab }: { tab: Tab }) {
         <SearchField
           wrapperClassName={styles.search}
           hideLabel
-          label="Buscar no marketplace"
-          placeholder={tab === "acoes" ? "Buscar ações" : tab === "colecoes" ? "Buscar coleções" : "Buscar MCPs"}
+          label="Buscar na loja"
+          placeholder={tab === "acoes" ? "Buscar ações" : tab === "colecoes" ? "Buscar coleções" : "Buscar ferramentas"}
           value={query}
           onValueChange={setQuery}
         />
@@ -83,19 +87,18 @@ export function Marketplace({ tab }: { tab: Tab }) {
             value={category}
             onValueChange={setCategory}
             multiple={false}
-            maxVisible={9}
           />
           {browsing ? (
             shelves.map(shelf => {
-              const list = rankedActions.filter(a => shelf.tiers.includes(actionTier(a)));
-              if (!list.length) return null;
+              if (!shelf.list.length) return null;
               return (
                 <section key={shelf.id} className={page.section} aria-labelledby={shelf.id}>
                   <h2 id={shelf.id} className={page.sectionTitle}>
                     {shelf.title}
                   </h2>
+                  {shelf.hint && <p className={page.sectionHint}>{shelf.hint}</p>}
                   <div className={page.grid}>
-                    {list.map(action => (
+                    {shelf.list.map(action => (
                       <ActionCard key={action.id} action={action} />
                     ))}
                   </div>
@@ -138,13 +141,13 @@ export function Marketplace({ tab }: { tab: Tab }) {
             id="mcps"
             className={page.sectionTitle}
             title="Ferramentas que as ações usam"
-            info="MCPs são as ferramentas que o agente instala quando uma ação precisa. Você não precisa instalar nada daqui."
+            info="A IA prepara cada uma quando uma ação precisa. Não é preciso instalar nada daqui."
           />
           {filteredMcps.length ? (
             <div className={page.group}>
               {filteredMcps.map(mcp => {
                 const usedBy = rankedActions.filter(a => a.mcps.includes(mcp.id)).length;
-                const installed = state.installedMcps.includes(mcp.id);
+                const installed = installedMcps.includes(mcp.id);
                 return (
                   <div key={mcp.id} className={page.row}>
                     <Server size={20} strokeWidth={1.75} className={page.rowIcon} aria-hidden="true" />
@@ -155,7 +158,9 @@ export function Marketplace({ tab }: { tab: Tab }) {
                         <span className={styles.publisher}>{mcp.publisher}</span>
                       </span>
                       <span className={page.rowDetail}>{mcp.description}</span>
-                      <code className={styles.command}>{installLine(mcp)}</code>
+                      <TechDetails>
+                        <code>{installLine(mcp)}</code>
+                      </TechDetails>
                     </div>
                     <div className={page.rowActions}>
                       <Badge tone="neutral" size="sm">
@@ -163,7 +168,7 @@ export function Marketplace({ tab }: { tab: Tab }) {
                       </Badge>
                       {installed && (
                         <Badge tone="success" size="sm" dot>
-                          Instalado pelo agente
+                          Já usada
                         </Badge>
                       )}
                     </div>
@@ -172,7 +177,7 @@ export function Marketplace({ tab }: { tab: Tab }) {
               })}
             </div>
           ) : (
-            <EmptyState title="Nenhum MCP encontrado" description="Tente outra palavra." />
+            <EmptyState title="Nenhuma ferramenta encontrada" description="Tente outra palavra." />
           )}
         </section>
       )}

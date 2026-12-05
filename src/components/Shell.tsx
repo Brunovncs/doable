@@ -1,24 +1,37 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { History, House, LayoutGrid, Settings, Store } from "lucide-react";
+import { Cpu, History, House, KeyRound, LayoutGrid, Plug, Route as RouteIcon, Settings, Store } from "lucide-react";
+import { AgentLogo } from "@/components/agents/AgentLogo";
+import { UsageMenu } from "@/components/agents/UsageMenu";
 import { ThemeSwitch } from "@/components/arc/theme-switch/theme-switch";
 import { href, type Route } from "@/lib/router";
-import { useStore } from "@/state/context";
-import { shortVia, usageSummary } from "@/state/metering";
+import { modeStatus } from "@/state/connection";
+import { useDispatch, useStoreSelector } from "@/state/context";
+import { isActive } from "@/state/runMachine";
+import { useStorageWarning } from "@/state/persist";
+import { agentById } from "@/data/agents";
+import { shortVia } from "@/state/metering";
+import type { Connection } from "@/state/types";
 import { UpdateNotice } from "@/update/UpdateNotice";
 import styles from "./Shell.module.css";
 
 const nav = [
   { route: { name: "home" } as Route, label: "Início", short: "Início", icon: House, match: ["home"] },
-  { route: { name: "marketplace", tab: "acoes" } as Route, label: "Marketplace", short: "Loja", icon: Store, match: ["marketplace", "action", "collection"] },
+  { route: { name: "marketplace", tab: "acoes" } as Route, label: "Loja", short: "Loja", icon: Store, match: ["marketplace", "action", "collection"] },
   { route: { name: "library" } as Route, label: "Minhas ações", short: "Ações", icon: LayoutGrid, match: ["library"] },
   { route: { name: "history" } as Route, label: "Histórico", short: "Histórico", icon: History, match: ["history", "run"] },
-  { route: { name: "settings" } as Route, label: "Configurações", short: "Ajustes", icon: Settings, match: ["settings", "connect", "plans"] },
+  { route: { name: "settings" } as Route, label: "Configurações", short: "Ajustes", icon: Settings, match: ["settings", "connect"] },
 ];
 
 export function Shell({ route, children }: { route: Route; children: ReactNode }) {
-  const { state, dispatch } = useStore();
+  // Só o que a barra lateral mostra: assinar o estado inteiro a desenharia de novo a cada trecho do streaming.
+  const connection = useStoreSelector(s => s.connection);
+  const theme = useStoreSelector(s => s.settings.theme);
+  const running = useStoreSelector(s => s.runs.filter(r => isActive(r.status)).length);
+  const dispatch = useDispatch();
+  const storageWarning = useStorageWarning();
   const main = useRef<HTMLElement>(null);
-  const running = state.runs.filter(r => r.status === "running" || r.status === "waiting").length;
+  // Com uma IA conectada, o botão abre o uso do plano; sem ela, leva à tela de conectar.
+  const agent = connection.mode === "external" && modeStatus(connection) === "ready" ? agentById.get(connection.external.agent) : undefined;
 
   const routeKey = `${route.name}:${"id" in route ? route.id : ""}`;
   useEffect(() => {
@@ -32,7 +45,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
           <span className={styles.mark} aria-hidden="true" />
           <span className={styles.brandText}>
             <span className={styles.brandName}>Doable</span>
-            <span className={styles.tagline}>Make anything doable</span>
+            <span className={styles.tagline}>A IA que resolve de verdade</span>
           </span>
         </a>
 
@@ -59,18 +72,33 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
 
         <div className={styles.update}>
           <UpdateNotice />
+          {storageWarning && (
+            <p className={styles.storageWarning} role="status">
+              {storageWarning}
+            </p>
+          )}
         </div>
 
         <div className={styles.footer}>
-          <a className={styles.agent} href={href({ name: "connect" })} aria-current={route.name === "connect" ? "page" : undefined}>
-            <span className={styles.dot} aria-hidden="true" />
-            <span className={styles.agentText}>
-              <span className={styles.agentName}>{shortVia(state.connection)}</span>
-              {usageSummary(state.connection) && <span className={styles.agentStatus}>{usageSummary(state.connection)}</span>}
-            </span>
-          </a>
+          {agent ? (
+            <UsageMenu key={agent.id} agent={agent} className={styles.agent}>
+              <ViaIcon connection={connection} />
+              <span className={styles.agentName}>{shortVia(connection)}</span>
+            </UsageMenu>
+          ) : (
+            <a
+              className={styles.agent}
+              href={href({ name: "connect" })}
+              aria-current={route.name === "connect" ? "page" : undefined}
+              data-ready={modeStatus(connection) === "ready"}
+              title={modeStatus(connection) === "ready" ? undefined : "Não conectado"}
+            >
+              <ViaIcon connection={connection} />
+              <span className={styles.agentName}>{shortVia(connection)}</span>
+            </a>
+          )}
           <ThemeSwitch
-            theme={state.settings.theme}
+            theme={theme}
             iconOnly
             label="Alternar tema"
             onThemeChange={next => dispatch({ type: "updateSettings", settings: { theme: next } })}
@@ -83,4 +111,20 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
       </main>
     </div>
   );
+}
+
+function ViaIcon({ connection }: { connection: Connection }) {
+  const props = { size: 18, strokeWidth: 1.75, "aria-hidden": true } as const;
+  switch (connection.mode) {
+    case "external":
+      return <AgentLogo agent={agentById.get(connection.external.agent)!} size={22} />;
+    case "local":
+      return <Cpu {...props} />;
+    case "openrouter":
+      return <RouteIcon {...props} />;
+    case "byok":
+      return <KeyRound {...props} />;
+    case null:
+      return <Plug {...props} />;
+  }
 }

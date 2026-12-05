@@ -11,6 +11,8 @@ pub struct Gpu {
     pub name: String,
     pub vram_bytes: u64,
     pub shared_bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub driver_version: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -24,10 +26,12 @@ pub struct Hardware {
     pub gpus: Vec<Gpu>,
 }
 
+/// As placas de vídeo de verdade (sem o renderizador por software), da que tem mais memória para a que tem menos.
 #[cfg(windows)]
-fn gpus() -> Vec<Gpu> {
+pub fn gpus() -> Vec<Gpu> {
     use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1};
     let mut out: Vec<Gpu> = vec![];
+    let drivers = video_drivers();
     unsafe {
         let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return out };
         let mut i = 0;
@@ -42,15 +46,34 @@ fn gpus() -> Vec<Gpu> {
             if out.iter().any(|g| g.name == name) {
                 continue;
             }
-            out.push(Gpu { name, vram_bytes: desc.DedicatedVideoMemory as u64, shared_bytes: desc.SharedSystemMemory as u64 });
+            let driver_version = drivers.iter().find(|(desc, _)| desc.eq_ignore_ascii_case(&name)).map(|(_, v)| v.clone());
+            out.push(Gpu { name, vram_bytes: desc.DedicatedVideoMemory as u64, shared_bytes: desc.SharedSystemMemory as u64, driver_version });
         }
     }
     out.sort_by_key(|g| std::cmp::Reverse(g.vram_bytes));
     out
 }
 
+/// (nome, versão do driver) de cada placa de vídeo, da classe "Display" do registro: barato e sem WMI.
+#[cfg(windows)]
+fn video_drivers() -> Vec<(String, String)> {
+    use winreg::{RegKey, enums::*};
+    let class = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+    let Ok(root) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(class, KEY_READ) else { return vec![] };
+    root.enum_keys()
+        .flatten()
+        .filter_map(|sub| {
+            let key = root.open_subkey_with_flags(&sub, KEY_READ).ok()?;
+            let desc: String = key.get_value("DriverDesc").ok()?;
+            let version: String = key.get_value("DriverVersion").ok()?;
+            Some((desc.trim().to_owned(), version.trim().to_owned()))
+        })
+        .collect()
+}
+
+/// As placas de vídeo de verdade (sem o renderizador por software), da que tem mais memória para a que tem menos.
 #[cfg(not(windows))]
-fn gpus() -> Vec<Gpu> {
+pub fn gpus() -> Vec<Gpu> {
     vec![]
 }
 

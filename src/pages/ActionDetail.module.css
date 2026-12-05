@@ -32,8 +32,7 @@
   font-size: var(--text-sm);
 }
 
-.publisher,
-.rating {
+.publisher {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -66,9 +65,13 @@
 
 .access li {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-2);
   font-size: var(--text-sm);
+}
+
+.access li svg {
+  margin-top: 2px;
 }
 
 .check {
@@ -76,22 +79,19 @@
   color: var(--accent);
 }
 
+.never {
+  flex: none;
+  color: var(--text-muted);
+}
+
+/* As duas listas lado a lado, como as permissões de um app de celular. */
+.permissions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-6) var(--space-8);
+}
+
 .by {
   color: var(--text-muted);
   font-weight: 400;
-}
-
-.command {
-  width: fit-content;
-  max-width: 100%;
-  margin-top: var(--space-1);
-  padding: 2px 8px;
-  overflow: hidden;
-  border-radius: 8px;
-  background: var(--surface-muted);
-  color: var(--text-secondary);
-  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
-  font-size: var(--text-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }

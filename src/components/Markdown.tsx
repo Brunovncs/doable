@@ -3,7 +3,7 @@ import styles from "./Markdown.module.css";
 
 const bullet = /^\s*[-*•]\s+/;
 const numbered = /^\s*\d+[.)]\s+/;
-const heading = /^#{1,6}\s+(.*)$/;
+const heading = /^(#{1,6})\s+(.*)$/;
 const fence = /^\s*(```|~~~)/;
 const rule = /^\s*([-*_])(\s*\1){2,}\s*$/;
 const quote = /^\s*>\s?/;
@@ -51,10 +51,12 @@ function blocks(lines: string[]): ReactNode[] {
     }
     const h = heading.exec(line);
     if (h) {
+      // A página já tem o h1 (o título da conversa) e os seus h2: o título da resposta começa no h3, para quem navega por títulos.
+      const Heading = h[1].length <= 2 ? "h3" : h[1].length === 3 ? "h4" : "h5";
       out.push(
-        <p key={i} className={styles.heading}>
-          {inline(h[1])}
-        </p>,
+        <Heading key={i} className={styles.heading}>
+          {inline(h[2])}
+        </Heading>,
       );
       i++;
       continue;

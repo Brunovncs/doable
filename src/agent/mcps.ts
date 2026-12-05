@@ -1,5 +1,11 @@
 import type { Mcp } from "@/data/types";
-import { mcpRunning, mcpStart, mcpStop, type McpStart } from "./bridge";
+import { mcpRunning, mcpStart, mcpStop, type McpSpec, type McpStart } from "./bridge";
+
+/** O spec que vai para o Rust, tanto para a IA local (`mcp_start`) quanto para os agentes instalados (`agent_run`). */
+export function mcpSpec(mcp: Mcp): McpSpec {
+  const r = mcp.runtime;
+  return r.kind === "builtin" ? { id: mcp.id, builtin: r.group, args: r.args } : { id: mcp.id, package: r.package, node: r.node, args: r.args, env: r.env };
+}
 
 /**
  * O processo de cada MCP de verdade nesta sessão do app, como máquina de estados. "Instalado" é outra coisa: é a
@@ -26,12 +32,9 @@ export function startMcp(mcp: Mcp): Promise<McpStart> {
   const current = sessions.get(mcp.id);
   if (current?.status === "running") return Promise.resolve(current.info);
   if (current?.status === "starting") return current.start;
-  if (!mcp.runtime) return Promise.reject(new Error(`O ${mcp.name} ainda não tem uma versão de verdade.`));
-
-  const { package: pkg, node, args, env } = mcp.runtime;
   const session: Session = {
     status: "starting",
-    start: mcpStart({ id: mcp.id, package: pkg, node, args, env }).then(
+    start: mcpStart(mcpSpec(mcp)).then(
       info => {
         // Removido enquanto iniciava: o processo que acabou de subir não pode ficar rodando sem dono.
         if (sessions.get(mcp.id) !== session) {

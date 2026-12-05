@@ -1,22 +1,22 @@
-import { useState, type ReactNode } from "react";
-import { Bot, Brain, Check, ChevronDown, CircleAlert, LoaderCircle, ShieldCheck, X } from "lucide-react";
-import { answerApproval, answerInput, type InputAnswer } from "@/agent/runner";
+import { memo, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Bot, Brain, Check, ChevronDown, CircleAlert, CircleMinus, LoaderCircle, ShieldCheck, X } from "lucide-react";
+import { answerApproval, answerInput, type InputAnswer } from "@/agent/control";
 import { argLabel } from "@/agent/tools";
-import { passwordEvents } from "@/sim/script";
 import { InputView, VisualView } from "./blocks/Blocks";
-import { mcpVisuals, visualsFromTool } from "./blocks/fromTools";
+import { mcpVisuals } from "@/agent/visuals/fromTools";
 import { Alert } from "@/components/arc/alert/alert";
 import { Badge } from "@/components/arc/badge/badge";
-import { navigate } from "@/lib/router";
+import { navigate, type Route } from "@/lib/router";
 import { Button } from "@/components/arc/button/button";
-import { CodeBlock } from "@/components/arc/code-block/code-block";
 import { actionById, mcps } from "@/data/catalog";
 import { useCommands } from "@/state/commands";
-import { useStore } from "@/state/context";
-import type { Run, RunMessage, ToolTrace } from "@/state/types";
+import { useStoreSelector } from "@/state/context";
+import { store } from "@/state/storeRef";
+import type { LimitCta, Run, RunMessage, ToolTrace } from "@/state/types";
 import { TextShimmer } from "@/components/arc/text-shimmer/text-shimmer";
 import { ActionIcon } from "./ActionIcon";
 import { Markdown } from "./Markdown";
+import { PromptBlock } from "./PromptBlock";
 import styles from "./Transcript.module.css";
 
 export function Transcript({ run }: { run: Run }) {
@@ -24,7 +24,7 @@ export function Transcript({ run }: { run: Run }) {
     <ol className={styles.list} aria-label="Conversa com o agente">
       {shown(run.messages).map(message => (
         <li key={message.id} className={styles.item} data-kind={message.kind}>
-          <MessageView message={message} runId={run.id} live={run.engine === "local"} />
+          <MessageView message={message} runId={run.id} />
         </li>
       ))}
     </ol>
@@ -37,16 +37,27 @@ export function Transcript({ run }: { run: Run }) {
  */
 const internal = (m: RunMessage) => m.kind === "step" && m.tool?.source === "doable" && (m.tool.name === "mcp_list_installed" || m.label.startsWith("Pedi para explicar"));
 
+/** O começo de uma narração de passo: "Vou...", "Agora vou...", "Deixa eu...", "Primeiro, vou...". */
+const narrationStart =
+  /^(?:(?:agora|primeiro|antes|depois|em seguida|então|certo|ok|beleza|perfeito|ótimo)[,!.]?\s+)?(?:vou|irei|deixa eu|deixe-me|deixe eu|vamos|estou indo|let me|i'll|i will)\b/i;
+
+const isNarration = (text: string) => {
+  const t = text.trim();
+  return t.length < 180 && !t.includes("\n") && narrationStart.test(t);
+};
+
 /**
- * Some também a frase curta que o modelo escreve logo antes de chamar uma ferramenta ("Agora vou montar o plano"):
- * o passo já aparece na tela, e modelos locais narram mesmo com a instrução de não narrar.
+ * Some também a frase curta que o modelo escreve logo antes de chamar uma ferramenta ("Agora vou montar o plano:"):
+ * o passo já aparece na tela, e modelos locais narram mesmo com a instrução de não narrar. Só some o que tem cara de
+ * narração; uma resposta curta de verdade ("Não achei nenhum duplicado") fica, e a última mensagem sempre fica.
  */
 function shown(messages: RunMessage[]): RunMessage[] {
   const kept = messages.filter(m => !internal(m));
-  return kept.filter((m, i) => !(m.kind === "agent" && !m.streaming && m.text.trim().length < 180 && !m.text.includes("\n") && kept[i + 1]?.kind === "step"));
+  return kept.filter((m, i) => !(m.kind === "agent" && !m.streaming && i < kept.length - 1 && kept[i + 1]?.kind === "step" && isNarration(m.text)));
 }
 
-function MessageView({ message, runId, live }: { message: RunMessage; runId: string; live: boolean }) {
+/** Memorizada: durante o streaming só a última mensagem muda, e as anteriores (Markdown, blocos) não renderizam de novo. */
+const MessageView = memo(function MessageView({ message, runId }: { message: RunMessage; runId: string }) {
   switch (message.kind) {
     case "prompt":
       return <PromptView text={message.text} />;
@@ -57,7 +68,7 @@ function MessageView({ message, runId, live }: { message: RunMessage; runId: str
         <div className={styles.agent}>
           <Bot size={20} strokeWidth={1.75} className={styles.agentIcon} aria-label="Agente" />
           <div className={styles.agentText} data-streaming={message.streaming || undefined}>
-            {live ? <Markdown text={message.text} /> : <p>{message.text}</p>}
+            <Markdown text={message.text} />
           </div>
         </div>
       );
@@ -74,27 +85,11 @@ function MessageView({ message, runId, live }: { message: RunMessage; runId: str
         </div>
       );
     case "approval":
-      return <ApprovalView message={message} runId={runId} live={live} />;
+      return <ApprovalView message={message} runId={runId} />;
     case "input":
-      return <InputMessageView message={message} runId={runId} live={live} />;
+      return <InputMessageView message={message} runId={runId} />;
     case "visual":
       return <VisualView visual={message.visual} />;
-    case "result":
-      return (
-        <section className={styles.result} aria-label={message.title}>
-          <h3 className={styles.resultTitle}>{message.title}</h3>
-          <dl className={styles.resultList}>
-            {message.items.map(item => (
-              <div key={item.label} className={styles.resultTile}>
-                <dt>{item.label}</dt>
-                <dd className={styles.resultValue} data-tone={item.tone ?? "neutral"}>
-                  {item.value}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      );
     case "suggestions":
       return <SuggestionsView actionIds={message.actionIds} />;
     case "limit":
@@ -104,36 +99,66 @@ function MessageView({ message, runId, live }: { message: RunMessage; runId: str
             {message.detail}
           </Alert>
           <div>
-            <Button onClick={() => navigate(message.cta === "plans" ? { name: "plans" } : { name: "connect" })}>{message.ctaLabel}</Button>
+            <Button onClick={() => navigate(ctaRoute[message.cta])}>{message.ctaLabel}</Button>
           </div>
         </div>
       );
   }
-}
+});
+
+/** Para onde leva o botão de um aviso de limite: conectar uma IA, ou as configurações. */
+const ctaRoute: Record<LimitCta, Route> = { connect: { name: "connect" }, settings: { name: "settings" } };
 
 function PromptView({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   return (
     <div className={styles.prompt}>
       <button type="button" className={styles.promptToggle} aria-expanded={open} onClick={() => setOpen(v => !v)}>
-        <span className={styles.promptTitle}>Prompt da ação</span>
+        <span className={styles.promptTitle}>Instruções da ação</span>
         <ChevronDown size={16} strokeWidth={1.75} className={styles.chevron} data-open={open} aria-hidden="true" />
       </button>
-      {open && <CodeBlock code={text} filename="prompt.md" language="markdown" />}
+      {open && <PromptBlock text={text} />}
     </div>
   );
 }
 
-function ApprovalView({ message, runId, live }: { message: Extract<RunMessage, { kind: "approval" }>; runId: string; live: boolean }) {
-  const { dispatch } = useStore();
-  const resolve = (approved: boolean) => (live ? answerApproval(runId, approved) : dispatch({ type: "resolveApproval", runId, approved }));
+/** A pessoa está escrevendo em algum campo: um cartão novo não tira o cursor de lá. */
+function typingElsewhere(): boolean {
+  const el = document.activeElement;
+  if (!(el instanceof HTMLElement) || el === document.body) return false;
+  return el.isContentEditable || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el instanceof HTMLInputElement && !["button", "checkbox", "radio", "submit"].includes(el.type));
+}
+
+function ApprovalView({ message, runId }: { message: Extract<RunMessage, { kind: "approval" }>; runId: string }) {
+  const resolve = (approved: boolean, remember?: "all" | "same") => answerApproval(runId, approved, remember);
+  const ref = useRef<HTMLElement>(null);
+  const titleId = useId();
+  const detailId = useId();
+  const pending = message.status === "pending";
+  // O foco vai para o cartão inteiro, não para o "Permitir": um Enter perdido não pode virar um sim.
+  useEffect(() => {
+    if (pending && !typingElsewhere()) ref.current?.focus();
+  }, [pending]);
   return (
-    <section className={styles.approval} data-status={message.status} aria-label="Pedido de confirmação">
+    <section
+      ref={ref}
+      tabIndex={-1}
+      className={styles.approval}
+      data-status={message.status}
+      role="group"
+      aria-roledescription="pedido de confirmação"
+      aria-labelledby={titleId}
+      aria-describedby={detailId}
+    >
       <div className={styles.approvalHead}>
         <ShieldCheck size={20} strokeWidth={1.75} className={styles.approvalIcon} aria-hidden="true" />
         <div className={styles.approvalText}>
-          <h3 className={styles.approvalTitle}>{message.title}</h3>
-          <p className={styles.approvalDetail}>{message.detail}</p>
+          <h3 id={titleId} className={styles.approvalTitle}>
+            {message.title}
+          </h3>
+          <p id={detailId} className={styles.approvalDetail}>
+            {message.detail}
+          </p>
         </div>
       </div>
       {message.items && message.items.length > 0 && (
@@ -146,12 +171,25 @@ function ApprovalView({ message, runId, live }: { message: Extract<RunMessage, {
           ))}
         </ul>
       )}
-      {message.status === "pending" ? (
-        <div className={styles.approvalActions}>
-          <Button onClick={() => resolve(true)}>Permitir</Button>
-          <Button variant="secondary" onClick={() => resolve(false)}>
-            Não permitir
-          </Button>
+      {pending ? (
+        <div className={styles.approvalFoot}>
+          <div className={styles.approvalActions}>
+            <Button onClick={() => resolve(true)}>Permitir</Button>
+            {message.same && (
+              <Button variant="secondary" onClick={() => resolve(true, "same")}>
+                Permitir os próximos pedidos iguais nesta conversa
+              </Button>
+            )}
+            {message.allowAll && (
+              <Button variant="secondary" onClick={() => resolve(true, "all")}>
+                Permitir tudo nesta conversa
+              </Button>
+            )}
+            <Button variant="secondary" onClick={() => resolve(false)}>
+              Não permitir
+            </Button>
+          </div>
+          {message.same && <p className={styles.approvalHint}>{`Pedidos iguais aqui: ${message.same.label}. O resto continua pedindo a sua confirmação.`}</p>}
         </div>
       ) : (
         <div>
@@ -164,16 +202,8 @@ function ApprovalView({ message, runId, live }: { message: Extract<RunMessage, {
   );
 }
 
-function InputMessageView({ message, runId, live }: { message: Extract<RunMessage, { kind: "input" }>; runId: string; live: boolean }) {
-  const { dispatch } = useStore();
-  const answer = (value: InputAnswer | null) => {
-    if (live) return answerInput(runId, value);
-    if (!value) return dispatch({ type: "resolveInput", runId, cancelled: true });
-    // Na demonstração, o fim da ação de senha vem da consulta real.
-    const extra = message.field.kind === "secret" && value.count !== undefined ? passwordEvents(value.count) : undefined;
-    dispatch({ type: "resolveInput", runId, shown: value.shown, outcome: value.outcome, extra });
-  };
-  return <InputView message={message} onAnswer={answer} />;
+function InputMessageView({ message, runId }: { message: Extract<RunMessage, { kind: "input" }>; runId: string }) {
+  return <InputView message={message} onAnswer={(value: InputAnswer | null) => answerInput(runId, value)} />;
 }
 
 function ThinkingView({ message }: { message: Extract<RunMessage, { kind: "thinking" }> }) {
@@ -192,12 +222,17 @@ function ThinkingView({ message }: { message: Extract<RunMessage, { kind: "think
   );
 }
 
-/** Resultado que só existe para o Doable desenhar: um MCP real guarda os blocos; execuções antigas não guardavam. */
+/**
+ * Os blocos de um passo: refeitos do resultado guardado (acompanham melhorias no desenho) ou os salvos. Um resultado
+ * grande é guardado cortado, vira texto e não rende nada de novo: aí valem os blocos montados do resultado inteiro.
+ */
 function stepVisuals(tool: ToolTrace) {
-  if (tool.source === "native") return visualsFromTool(tool.name, tool.result);
-  // Com o resultado inteiro guardado, os blocos saem dele (e acompanham melhorias no desenho); cortado, valem os salvos.
-  const owner = tool.source === "mcp" && tool.result !== undefined && typeof tool.result !== "number" ? mcps.find(m => m.runtime && m.tools.includes(tool.name)) : undefined;
-  if (owner) return mcpVisuals(owner.id, tool.name, tool.result);
+  // Execuções de antes de `mcpId` só tinham MCPs do npm com resultado guardado.
+  const owner = tool.mcpId ?? mcps.find(m => m.runtime.kind === "npm" && m.tools.includes(tool.name))?.id;
+  if (tool.source === "mcp" && owner && tool.result !== undefined && typeof tool.result !== "number") {
+    const redrawn = mcpVisuals(owner, tool.name, tool.result);
+    if (redrawn.length) return redrawn;
+  }
   return tool.visuals ?? [];
 }
 
@@ -217,6 +252,8 @@ function StepView({ message }: { message: Extract<RunMessage, { kind: "step" }> 
       <LoaderCircle size={16} strokeWidth={1.75} className={styles.spinner} aria-label="Em andamento" />
     ) : message.status === "error" ? (
       <CircleAlert size={16} strokeWidth={1.75} className={styles.failed} aria-label="Falhou" />
+    ) : message.status === "stopped" ? (
+      <CircleMinus size={16} strokeWidth={1.75} className={styles.stopped} aria-label="Interrompido" />
     ) : (
       <Check size={16} strokeWidth={2} className={styles.done} aria-label="Concluído" />
     );
@@ -261,11 +298,6 @@ function ToolStepRow({
       <button type="button" className={styles.step} data-status={message.status} aria-expanded={open} onClick={() => setOpen(v => !v)}>
         {icon}
         <span className={styles.stepLabel}>{stepLabel(message.label, tool)}</span>
-        {tool.source === "sim" && (
-          <Badge size="sm" tone="warning">
-            Demonstração
-          </Badge>
-        )}
         {tool.ms !== undefined && tool.ms >= 2000 && <span className={styles.stepMs}>{`${Math.round(tool.ms / 1000).toLocaleString("pt-BR")} s`}</span>}
         <ChevronDown size={14} strokeWidth={1.75} className={styles.chevron} data-open={open} aria-hidden="true" />
       </button>
@@ -293,27 +325,27 @@ function JsonBox({ title, value }: { title: string; value: unknown }) {
 
 function SuggestionsView({ actionIds }: { actionIds: string[] }) {
   const { runAction } = useCommands();
-  const { state, dispatch } = useStore();
+  const installedIds = useStoreSelector(s => s.installed);
   return (
     <div className={styles.suggestions}>
       {actionIds.map(id => {
         const action = actionById.get(id);
-        if (!action) return null;
-        const installed = Boolean(state.installed[id]);
+        if (!action || installedIds[id]?.enabled === false) return null;
+        const installed = Boolean(installedIds[id]);
         return (
           <button
             key={id}
             type="button"
             className={styles.suggestion}
             onClick={() => {
-              if (!installed) dispatch({ type: "install", ids: [id] });
+              if (!installed) store().dispatch({ type: "install", ids: [id] });
               runAction(id);
             }}
           >
             <ActionIcon name={action.icon} className={styles.suggestionIcon} />
             <span className={styles.suggestionText}>
               <span className={styles.suggestionName}>{action.name}</span>
-              <span className={styles.suggestionSummary}>{installed ? action.summary : "Instala e executa"}</span>
+              <span className={styles.suggestionSummary}>{installed ? action.summary : "Adiciona e começa"}</span>
             </span>
           </button>
         );

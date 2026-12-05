@@ -36,7 +36,7 @@ export const canResume = (status: RunStatus) => nextStatus(status, "resume") !==
  * ferramentas deixa um `tool_call` órfão, e a próxima mensagem de acompanhamento é recusada pelo servidor.
  */
 export function sealHistory(history: ChatMessage[]): ChatMessage[] {
-  const answered = new Set(history.filter(m => m.role === "tool").map(m => (m as { tool_call_id: string }).tool_call_id));
+  const answered = new Set(history.flatMap(m => (m.role === "tool" ? [m.tool_call_id] : [])));
   const out: ChatMessage[] = [];
   for (const m of history) {
     out.push(m);

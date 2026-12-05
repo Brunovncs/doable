@@ -1,20 +1,3 @@
-.narrow {
-  width: 100%;
-  max-width: 760px;
-  margin-inline: auto;
-}
-
 .field {
   max-width: 420px;
-}
-
-.command {
-  width: fit-content;
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--text-muted);
-  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
-  font-size: var(--text-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }

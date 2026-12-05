@@ -8,6 +8,8 @@ Add-Type -AssemblyName System.Drawing
 $dir = Join-Path $PSScriptRoot "..\src-tauri\windows"
 $iconPath = (Resolve-Path (Join-Path $PSScriptRoot "..\src-tauri\icons\icon.png")).Path
 $icon = [System.Drawing.Image]::FromFile($iconPath)
+# A mesma frase do instalador e da loja: bundle.shortDescription no tauri.conf.json.
+$tagline = (Get-Content (Join-Path $PSScriptRoot "..\src-tauri\tauri.conf.json") -Raw | ConvertFrom-Json).bundle.shortDescription
 
 # --surface-subtle e --accent neutro do Arc (foundation.css), em sRGB.
 $bg = [System.Drawing.Color]::FromArgb(245, 245, 245)
@@ -29,9 +31,15 @@ foreach ($dpi in 96, 120, 144, 168, 192, 240, 288) {
     $g.DrawImage($icon, [float](20 * $s), [float](38 * $s), [float](50 * $s), [float](50 * $s))
 
     $name = New-Object System.Drawing.Font "Segoe UI", ([float](17 * $s)), ([System.Drawing.FontStyle]::Regular), ([System.Drawing.GraphicsUnit]::Pixel)
-    $tag = New-Object System.Drawing.Font "Segoe UI", ([float](11 * $s)), ([System.Drawing.FontStyle]::Regular), ([System.Drawing.GraphicsUnit]::Pixel)
+    # A frase encolhe até caber antes da borda direita, com 8 px de folga.
+    $size = 11
+    do {
+        $tag = New-Object System.Drawing.Font "Segoe UI", ([float]($size * $s)), ([System.Drawing.FontStyle]::Regular), ([System.Drawing.GraphicsUnit]::Pixel)
+        $fits = $g.MeasureString($tagline, $tag).Width -le (164 - 23 - 8) * $s
+        if (-not $fits) { $tag.Dispose(); $size -= 0.5 }
+    } until ($fits)
     $g.DrawString("Doable", $name, (New-Object System.Drawing.SolidBrush $ink), [float](21 * $s), [float](98 * $s))
-    $g.DrawString("Make anything doable", $tag, (New-Object System.Drawing.SolidBrush $muted), [float](23 * $s), [float](122 * $s))
+    $g.DrawString($tagline, $tag, (New-Object System.Drawing.SolidBrush $muted), [float](23 * $s), [float](122 * $s))
 
     $g.Dispose()
     $file = if ($dpi -eq 96) { "sidebar.bmp" } else { "sidebar-$dpi.bmp" }

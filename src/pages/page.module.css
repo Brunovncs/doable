@@ -130,6 +130,35 @@
   color: var(--text-secondary);
 }
 
+/* Linha inteira clicável (um link). */
+.rowLink {
+  color: inherit;
+  text-decoration: none;
+  transition: background-color var(--duration-instant) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .rowLink:hover {
+    background: var(--surface-muted);
+  }
+}
+
+/* A linha de instalação de um MCP. */
+.command {
+  width: fit-content;
+  max-width: 100%;
+  margin-top: var(--space-1);
+  padding: 2px 8px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .rowActions {
   display: flex;
   flex: none;
@@ -167,5 +196,11 @@
   .row {
     flex-wrap: wrap;
     padding: var(--space-3) var(--space-4);
+  }
+
+  /* Quebrados para a linha de baixo, os botões cabem no cartão em vez de vazar pela direita. */
+  .rowActions {
+    flex: 1 1 100%;
+    min-width: 0;
   }
 }
