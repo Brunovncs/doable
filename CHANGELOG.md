@@ -1,6 +1,6 @@
 # Changelog
 
-## Não lançado
+## 0.3.0
 
 - Nada é simulado. As ações de demonstração agora rodam de verdade, com ferramentas próprias do Doable para PC, rede, arquivos, documentos, impressoras, links e lembretes. Os MCPs fictícios saíram do catálogo.
 - Nova ação "Conferir os drivers": mostra os aparelhos com problema, os drivers esquecidos de programas desinstalados e a idade dos drivers de vídeo, rede, áudio e Bluetooth. Para os antigos, procura a versão no site do fabricante.
