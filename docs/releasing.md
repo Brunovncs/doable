@@ -6,7 +6,7 @@ Guia de quem mantém o Doable. Para usar o app, veja o [README](../README.md).
 
 1. Atualize o `CHANGELOG.md`: troque `## Não lançado` por `## X.Y.Z` (pode ter a data depois: `## X.Y.Z (2026-12-04)`). O texto dessa seção vira as notas do release; seção vazia barra o release.
 2. `npm run version:set X.Y.Z` (troca a versão em `package.json`, `tauri.conf.json` e `Cargo.toml`) e `cargo check` em `src-tauri` para o `Cargo.lock` acompanhar.
-3. Commit, `git tag vX.Y.Z` e `git push --follow-tags`.
+3. Commit, `git tag -a vX.Y.Z -m vX.Y.Z` e `git push --follow-tags` (o `--follow-tags` só envia tags anotadas; um `git tag vX.Y.Z` simples precisa de `git push origin vX.Y.Z`).
 
 O workflow `Release` primeiro roda os mesmos portões do CI (`ci.yml`: tipos, lint, testes, build, `npm audit`, `cargo fmt`, `clippy`, testes Rust e `cargo deny`) e confere se tag, versões e CHANGELOG batem (`node scripts/version.mjs check vX.Y.Z`). Só então compila o instalador NSIS assinado e publica o release com o `latest.json`. No fim, confere se o endereço que o app consulta anuncia a versão nova com assinatura. Rodar o workflow à mão passa pelos portões e só compila, guardando o instalador como artefato.
 

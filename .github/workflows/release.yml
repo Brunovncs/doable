@@ -133,19 +133,26 @@ jobs:
       - name: latest.json público anuncia esta versão
         if: github.event_name == 'push' && env.PRERELEASE != 'true' && env.DRAFT != 'true'
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           url="https://github.com/$TARGET_REPO/releases/latest/download/latest.json"
           for attempt in 1 2 3 4 5 6; do
-            if curl -fsSL "$url" -o latest.json && node -e '
+            # O tauri-action aponta para o endereço do asset na API (api.github.com/.../releases/assets/<id>), que o
+            # updater baixa com Accept: application/octet-stream. Vale um link com /vX.Y.Z/ ou um asset deste release.
+            if curl -fsSL "$url" -o latest.json               && curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$TARGET_REPO/releases/tags/$GITHUB_REF_NAME" -o release.json               && node -e '
               const latest = JSON.parse(require("fs").readFileSync("latest.json", "utf8"));
               const want = process.argv[1].replace(/^v/, "");
+              const release = JSON.parse(require("fs").readFileSync("release.json", "utf8"));
+              const assets = new Set((release.assets ?? []).flatMap(a => [a.url, a.browser_download_url]));
               const platforms = Object.entries(latest.platforms ?? {});
               const problems = [];
               if (latest.version !== want) problems.push(`anuncia ${latest.version}, não ${want}`);
               if (!platforms.length) problems.push("não tem plataformas");
               for (const [name, p] of platforms) {
                 if (!p.signature?.trim()) problems.push(`${name} sem assinatura`);
-                if (!p.url?.includes(`/v${want}/`)) problems.push(`${name} aponta para ${p.url}`);
+                const ok = p.url?.includes(`/v${want}/`) || assets.has(p.url);
+                if (!ok) problems.push(`${name} aponta para ${p.url}, que não é deste release`);
               }
               if (problems.length) { console.error(problems.join("; ")); process.exit(1); }
               console.log(`ok: ${want} em ${platforms.map(([n]) => n).join(", ")}`);
