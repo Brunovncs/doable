@@ -25,6 +25,11 @@ describe("parseProposal", () => {
     expect(parseProposal("Sem mudanças.")).toEqual([]);
   });
 
+  it("reconhece o título nos três idiomas, sem diferenciar maiúsculas", () => {
+    expect(parseProposal("## Proposed Changes\n- A")).toEqual(["A"]);
+    expect(parseProposal("## Cambios propuestos\n- A")).toEqual(["A"]);
+  });
+
   it("usa só a última proposta e tira o negrito", () => {
     expect(parseProposal(`${H}\n- velho\n\ntexto\n\n${H}\n- **Apagar** a pasta X`)).toEqual(["Apagar a pasta X"]);
   });

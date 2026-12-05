@@ -24,10 +24,10 @@ use tokio::{
 
 use crate::local::{Accumulator, ChatEvent, ChatOutcome, LocalAi, StreamEnd, pump};
 
-const KEYRING_SERVICE: &str = "app.doable.desktop";
-/// Identificam o Doable no OpenRouter (página do app e ranking).
-const APP_URL: &str = "https://github.com/Brunovncs/doable";
-const APP_TITLE: &str = "Doable";
+const KEYRING_SERVICE: &str = crate::legacy::IDENTIFIER;
+/// Identificam o OpenDoo no OpenRouter (página do app e ranking).
+const APP_URL: &str = "https://github.com/Brunovncs/opendoo";
+const APP_TITLE: &str = "OpenDoo";
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 const GOOGLE_NATIVE: &str = "https://generativelanguage.googleapis.com/v1beta";
 const OPENROUTER_API: &str = "https://openrouter.ai/api/v1";
@@ -99,7 +99,7 @@ impl CloudAi {
     pub fn new() -> Self {
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(15))
-            .user_agent(concat!("Doable/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("OpenDoo/", env!("CARGO_PKG_VERSION")))
             .build()
             .expect("cliente HTTP");
         Self { http, keys: Mutex::new(HashMap::new()), lenient: Mutex::new(HashSet::new()), sign_in: Mutex::new(None) }
@@ -126,9 +126,15 @@ impl CloudAi {
 
 fn no_key(provider: Provider) -> String {
     if provider == Provider::Openrouter {
-        "Entre na sua conta do OpenRouter primeiro.".into()
+        tr!("Sign in to your OpenRouter account first.", "Entre na sua conta do OpenRouter primeiro.", "Inicia sesión en tu cuenta de OpenRouter primero.")
+            .into()
     } else {
-        format!("Conecte a sua chave {} primeiro.", provider.with("do", "da"))
+        let name = provider.name();
+        tr!(
+            format!("Connect your {name} key first."),
+            format!("Conecte a sua chave {} primeiro.", provider.with("do", "da")),
+            format!("Conecta tu clave de {name} primero.")
+        )
     }
 }
 
@@ -158,45 +164,97 @@ pub fn http_error(provider: Provider, status: u16, body: &str, model: Option<&st
     let name = provider.name();
 
     if low.contains("flagged") || low.contains("moderation") {
-        return format!("{the} {name} recusou o pedido pela moderação de conteúdo: {detail}");
+        return tr!(
+            format!("{name} refused the request through content moderation: {detail}"),
+            format!("{the} {name} recusou o pedido pela moderação de conteúdo: {detail}"),
+            format!("{name} rechazó la solicitud por la moderación de contenido: {detail}")
+        );
     }
     // O Gemini responde 400 (e não 401) para chave inválida.
     if status == 401 || status == 403 || low.contains("api_key_invalid") || low.contains("api key not valid") || low.contains("api key expired") {
-        return format!("A chave foi recusada {}.", provider.with("pelo", "pela"));
+        return tr!(
+            format!("The key was refused by {name}."),
+            format!("A chave foi recusada {}.", provider.with("pelo", "pela")),
+            format!("La clave fue rechazada por {name}.")
+        );
     }
     // A OpenAI avisa a falta de saldo com 429 e a Anthropic com 400; o OpenRouter usa o 402.
     if status == 402 || low.contains("insufficient_quota") || low.contains("credit balance is too low") || low.contains("insufficient credits") {
-        return format!("Sem créditos {}. Adicione créditos na conta e tente de novo.", provider.with("no", "na"));
+        return tr!(
+            format!("No credits on {name}. Add credits to your account and try again."),
+            format!("Sem créditos {}. Adicione créditos na conta e tente de novo.", provider.with("no", "na")),
+            format!("Sin créditos en {name}. Agrega créditos a la cuenta e inténtalo de nuevo.")
+        );
     }
     if status == 429 {
-        return format!("Limite de uso {} atingido; tente em instantes.", provider.with("do", "da"));
+        return tr!(
+            format!("{name} usage limit reached; try again in a moment."),
+            format!("Limite de uso {} atingido; tente em instantes.", provider.with("do", "da")),
+            format!("Se alcanzó el límite de uso de {name}; inténtalo en unos instantes.")
+        );
     }
     if status >= 500 {
-        return format!("{the} {name} está fora do ar ou sobrecarregado agora. Tente de novo em instantes.");
+        return tr!(
+            format!("{name} is down or overloaded right now. Try again in a moment."),
+            format!("{the} {name} está fora do ar ou sobrecarregado agora. Tente de novo em instantes."),
+            format!("{name} está caído o sobrecargado ahora. Inténtalo de nuevo en unos instantes.")
+        );
     }
     if let Some(model) = model {
         if low.contains("no endpoints found") && low.contains("tool") {
-            return format!("O modelo {model} não aceita ferramentas no OpenRouter. Escolha outro modelo.");
+            return tr!(
+                format!("The model {model} doesn't support tools on OpenRouter. Choose another model."),
+                format!("O modelo {model} não aceita ferramentas no OpenRouter. Escolha outro modelo."),
+                format!("El modelo {model} no admite herramientas en OpenRouter. Elige otro modelo.")
+            );
         }
         let missing = ["not found", "does not exist", "not a valid model", "no endpoints found", "unknown model", "model_not_found"];
         if status == 404 || (low.contains("model") && missing.iter().any(|m| low.contains(m))) {
-            return format!("O modelo {model} não existe {}, ou a sua conta não tem acesso a ele.", provider.with("no", "na"));
+            return tr!(
+                format!("The model {model} doesn't exist on {name}, or your account doesn't have access to it."),
+                format!("O modelo {model} não existe {}, ou a sua conta não tem acesso a ele.", provider.with("no", "na")),
+                format!("El modelo {model} no existe en {name}, o tu cuenta no tiene acceso a él.")
+            );
         }
     }
     if status == 400 || status == 422 {
-        return format!("{the} {name} recusou o pedido: {detail}");
+        return refused(provider, &detail);
     }
-    format!("Erro {}: {detail} ({status})", provider.with("do", "da"))
+    tr!(
+        format!("{name} error: {detail} ({status})"),
+        format!("Erro {}: {detail} ({status})", provider.with("do", "da")),
+        format!("Error de {name}: {detail} ({status})")
+    )
+}
+
+/// A recusa genérica do pedido: a única que vale a segunda tentativa, enxuta (ver `open_stream`).
+fn refused(provider: Provider, detail: &str) -> String {
+    let name = provider.name();
+    let the = if provider.feminine() { "A" } else { "O" };
+    tr!(format!("{name} refused the request: {detail}"), format!("{the} {name} recusou o pedido: {detail}"), format!("{name} rechazó la solicitud: {detail}"))
 }
 
 fn net_error(provider: Provider, err: &reqwest::Error) -> String {
     let the = if provider.feminine() { "A" } else { "O" };
+    let name = provider.name();
     if err.is_timeout() {
-        format!("{the} {} demorou demais para responder. Tente de novo.", provider.name())
+        tr!(
+            format!("{name} took too long to respond. Try again."),
+            format!("{the} {name} demorou demais para responder. Tente de novo."),
+            format!("{name} tardó demasiado en responder. Inténtalo de nuevo.")
+        )
     } else if err.is_connect() {
-        format!("Não consegui falar com {} {}. Confira a internet.", the.to_lowercase(), provider.name())
+        tr!(
+            format!("Couldn't reach {name}. Check your internet connection."),
+            format!("Não consegui falar com {} {name}. Confira a internet.", the.to_lowercase()),
+            format!("No pude comunicarme con {name}. Revisa la conexión a internet.")
+        )
     } else {
-        format!("Erro ao falar com {} {}: {err}", the.to_lowercase(), provider.name())
+        tr!(
+            format!("Error talking to {name}: {err}"),
+            format!("Erro ao falar com {} {name}: {err}", the.to_lowercase()),
+            format!("Error al comunicarse con {name}: {err}")
+        )
     }
 }
 
@@ -223,7 +281,14 @@ async fn get_json(provider: Provider, rb: reqwest::RequestBuilder) -> Result<Val
         let text = resp.text().await.unwrap_or_default();
         return Err(http_error(provider, status.as_u16(), &text, None));
     }
-    resp.json().await.map_err(|e| format!("Resposta inválida {}: {e}", provider.with("do", "da")))
+    resp.json().await.map_err(|e| {
+        let name = provider.name();
+        tr!(
+            format!("Invalid response from {name}: {e}"),
+            format!("Resposta inválida {}: {e}", provider.with("do", "da")),
+            format!("Respuesta no válida de {name}: {e}")
+        )
+    })
 }
 
 /// O pedido mais barato que exige a chave. A lista de modelos do OpenRouter é pública, então lá vale o `/key`.
@@ -251,7 +316,11 @@ fn key_info(provider: Provider, key: &str) -> KeyInfo {
 }
 
 fn keyring_error(e: keyring::v1::Error) -> String {
-    format!("Não consegui usar o cofre de senhas do sistema: {e}")
+    tr!(
+        format!("Couldn't use the system's password store: {e}"),
+        format!("Não consegui usar o cofre de senhas do sistema: {e}"),
+        format!("No pude usar el almacén de contraseñas del sistema: {e}")
+    )
 }
 
 /// O cofre do sistema é síncrono (no Windows, o Gerenciador de Credenciais); roda fora das threads do runtime.
@@ -267,9 +336,26 @@ async fn with_entry<T: Send + 'static>(
 async fn load_key(provider: Provider) -> Result<Option<String>, String> {
     match with_entry(provider, |e| e.get_password()).await {
         Ok(k) => Ok(Some(k)),
-        Err(keyring::v1::Error::NoEntry) => Ok(None),
+        Err(keyring::v1::Error::NoEntry) => adopt_legacy_key(provider).await.map_err(keyring_error),
         Err(e) => Err(keyring_error(e)),
     }
+}
+
+/// A chave guardada quando o app se chamava Doable (legacy.rs): passa para o nome novo e sai do antigo.
+async fn adopt_legacy_key(provider: Provider) -> Result<Option<String>, keyring::v1::Error> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let old = keyring::v1::Entry::new(crate::legacy::OLD_IDENTIFIER, provider.id())?;
+        let key = match old.get_password() {
+            Ok(k) => k,
+            Err(keyring::v1::Error::NoEntry) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        keyring::v1::Entry::new(KEYRING_SERVICE, provider.id())?.set_password(&key)?;
+        let _ = old.delete_credential();
+        Ok(Some(key))
+    })
+    .await
+    .map_err(|e| keyring::v1::Error::PlatformFailure(Box::new(e)))?
 }
 
 async fn store_key(cloud: &CloudAi, provider: Provider, key: &str) -> Result<KeyInfo, String> {
@@ -282,11 +368,16 @@ async fn store_key(cloud: &CloudAi, provider: Provider, key: &str) -> Result<Key
 fn clean_key(key: &str) -> Result<&str, String> {
     let key = key.trim();
     if key.is_empty() {
-        return Err("Cole a chave de API.".into());
+        return Err(tr!("Paste the API key.", "Cole a chave de API.", "Pega la clave de API.").into());
     }
     // Vai num cabeçalho HTTP: só ASCII visível, sem espaços no meio.
     if !key.chars().all(|c| c.is_ascii_graphic()) {
-        return Err("A chave tem caracteres que não fazem parte de uma chave de API. Copie de novo.".into());
+        return Err(tr!(
+            "The key has characters that aren't part of an API key. Copy it again.",
+            "A chave tem caracteres que não fazem parte de uma chave de API. Copie de novo.",
+            "La clave tiene caracteres que no forman parte de una clave de API. Cópiala de nuevo."
+        )
+        .into());
     }
     Ok(key)
 }
@@ -315,6 +406,10 @@ pub async fn cloud_key_info(cloud: State<'_, CloudAi>, provider: Provider) -> Re
 #[tauri::command]
 pub async fn cloud_key_delete(cloud: State<'_, CloudAi>, provider: Provider) -> Result<(), String> {
     cloud.cache(provider, None);
+    // Uma chave do Doable que nunca foi lida voltaria na próxima leitura.
+    let _ =
+        tauri::async_runtime::spawn_blocking(move || keyring::v1::Entry::new(crate::legacy::OLD_IDENTIFIER, provider.id()).and_then(|e| e.delete_credential()))
+            .await;
     match with_entry(provider, |e| e.delete_credential()).await {
         Ok(()) | Err(keyring::v1::Error::NoEntry) => Ok(()),
         Err(e) => Err(keyring_error(e)),
@@ -333,7 +428,10 @@ pub fn pkce_challenge(verifier: &str) -> String {
 
 fn random_token(len: usize) -> Result<String, String> {
     let mut bytes = vec![0u8; len];
-    ring::rand::SystemRandom::new().fill(&mut bytes).map_err(|_| "O sistema não forneceu números aleatórios.".to_owned())?;
+    ring::rand::SystemRandom::new().fill(&mut bytes).map_err(|_| {
+        tr!("The system didn't provide random numbers.", "O sistema não forneceu números aleatórios.", "El sistema no proporcionó números aleatorios.")
+            .to_owned()
+    })?;
     Ok(b64url(&bytes))
 }
 
@@ -378,10 +476,11 @@ fn escape_html(s: &str) -> String {
 
 fn page(title: &str, text: &str) -> String {
     format!(
-        "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>Doable</title>\
+        "<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\"><title>OpenDoo</title>\
          <style>body{{font-family:system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0;background:#f6f6f4;color:#1d1d1b}}\
          main{{text-align:center;max-width:28rem;padding:2rem}}h1{{font-size:1.4rem}}p{{color:#555}}</style></head>\
          <body><main><h1>{}</h1><p>{}</p></main></body></html>",
+        crate::i18n::code(),
         escape_html(title),
         escape_html(text)
     )
@@ -440,12 +539,26 @@ async fn exchange_code(cloud: &CloudAi, code: &str, verifier: &str) -> Result<St
         let text = resp.text().await.unwrap_or_default();
         return Err(match status.as_u16() {
             // Código vencido (10 min), verificador errado ou a sessão do OpenRouter caiu no meio.
-            403 => "O OpenRouter não aceitou a autorização. Tente entrar de novo.".into(),
+            403 => tr!(
+                "OpenRouter didn't accept the authorization. Try signing in again.",
+                "O OpenRouter não aceitou a autorização. Tente entrar de novo.",
+                "OpenRouter no aceptó la autorización. Intenta iniciar sesión de nuevo."
+            )
+            .into(),
             s => http_error(Provider::Openrouter, s, &text, None),
         });
     }
-    let v: Value = resp.json().await.map_err(|e| format!("Resposta inválida do OpenRouter: {e}"))?;
-    v.get("key").and_then(Value::as_str).map(str::to_owned).ok_or_else(|| "O OpenRouter não devolveu a chave.".into())
+    let v: Value = resp.json().await.map_err(|e| {
+        tr!(
+            format!("Invalid response from OpenRouter: {e}"),
+            format!("Resposta inválida do OpenRouter: {e}"),
+            format!("Respuesta no válida de OpenRouter: {e}")
+        )
+    })?;
+    v.get("key")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| tr!("OpenRouter didn't return the key.", "O OpenRouter não devolveu a chave.", "OpenRouter no devolvió la clave.").into())
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -480,7 +593,13 @@ async fn sign_in_flow(cloud: &CloudAi, on_event: &Channel<SignInEvent>, cancel: 
     };
     let v4 = match TcpListener::bind(("127.0.0.1", CALLBACK_PORT)).await {
         Ok(l) => l,
-        Err(_) => TcpListener::bind(("127.0.0.1", 0)).await.map_err(|e| format!("Não consegui esperar a volta do login: {e}"))?,
+        Err(_) => TcpListener::bind(("127.0.0.1", 0)).await.map_err(|e| {
+            tr!(
+                format!("Couldn't wait for the sign-in to come back: {e}"),
+                format!("Não consegui esperar a volta do login: {e}"),
+                format!("No pude esperar la respuesta del inicio de sesión: {e}")
+            )
+        })?,
     };
     let port = v4.local_addr().map_err(|e| e.to_string())?.port();
     // O navegador pode resolver `localhost` para o IPv6 primeiro.
@@ -494,30 +613,69 @@ async fn sign_in_flow(cloud: &CloudAi, on_event: &Channel<SignInEvent>, cancel: 
 
     let wait = async {
         loop {
-            let mut stream = accept(&v4, v6.as_ref()).await.map_err(|e| format!("A volta do login falhou: {e}"))?;
+            let mut stream = accept(&v4, v6.as_ref()).await.map_err(|e| {
+                tr!(
+                    format!("The sign-in response failed: {e}"),
+                    format!("A volta do login falhou: {e}"),
+                    format!("La respuesta del inicio de sesión falló: {e}")
+                )
+            })?;
             let Some(target) = read_target(&mut stream).await else { continue };
             match parse_callback(&target, &state) {
                 Callback::Code(code) => {
                     emit(SignInEvent::Exchanging);
                     let key = exchange_code(cloud, &code, &verifier).await;
                     let body = match &key {
-                        Ok(_) => page("Pronto, pode voltar ao Doable.", "A sua conta do OpenRouter está conectada. Esta aba já pode ser fechada."),
-                        Err(e) => page("Não deu certo.", e),
+                        Ok(_) => page(
+                            tr!("Done, you can go back to OpenDoo.", "Pronto, pode voltar ao OpenDoo.", "Listo, puedes volver a OpenDoo."),
+                            tr!(
+                                "Your OpenRouter account is connected. You can close this tab now.",
+                                "A sua conta do OpenRouter está conectada. Esta aba já pode ser fechada.",
+                                "Tu cuenta de OpenRouter está conectada. Ya puedes cerrar esta pestaña."
+                            ),
+                        ),
+                        Err(e) => page(tr!("That didn't work.", "Não deu certo.", "No funcionó."), e),
                     };
                     respond(&mut stream, "200 OK", &body).await;
                     return key;
                 }
                 Callback::Denied => {
-                    respond(&mut stream, "200 OK", &page("Login cancelado.", "Volte ao Doable para tentar de novo.")).await;
-                    return Err("O acesso não foi autorizado no OpenRouter.".into());
+                    let body = page(
+                        tr!("Sign-in canceled.", "Login cancelado.", "Inicio de sesión cancelado."),
+                        tr!("Go back to OpenDoo to try again.", "Volte ao OpenDoo para tentar de novo.", "Vuelve a OpenDoo para intentarlo de nuevo."),
+                    );
+                    respond(&mut stream, "200 OK", &body).await;
+                    return Err(tr!(
+                        "Access wasn't authorized on OpenRouter.",
+                        "O acesso não foi autorizado no OpenRouter.",
+                        "El acceso no fue autorizado en OpenRouter."
+                    )
+                    .into());
                 }
-                Callback::Invalid => respond(&mut stream, "400 Bad Request", &page("Endereço incompleto.", "Volte ao Doable e use \"Abrir de novo\".")).await,
-                Callback::NotFound => respond(&mut stream, "404 Not Found", &page("Nada aqui.", "")).await,
+                Callback::Invalid => {
+                    let body = page(
+                        tr!("Incomplete address.", "Endereço incompleto.", "Dirección incompleta."),
+                        tr!(
+                            "Go back to OpenDoo and use \"Open again\".",
+                            "Volte ao OpenDoo e use \"Abrir de novo\".",
+                            "Vuelve a OpenDoo y usa \"Abrir de nuevo\"."
+                        ),
+                    );
+                    respond(&mut stream, "400 Bad Request", &body).await
+                }
+                Callback::NotFound => respond(&mut stream, "404 Not Found", &page(tr!("Nothing here.", "Nada aqui.", "Nada aquí."), "")).await,
             }
         }
     };
     tokio::select! {
-        r = tokio::time::timeout(SIGN_IN_TIMEOUT, wait) => r.unwrap_or_else(|_| Err("O login passou de 10 minutos e foi cancelado.".into())),
+        r = tokio::time::timeout(SIGN_IN_TIMEOUT, wait) => r.unwrap_or_else(|_| {
+            Err(tr!(
+                "Sign-in took longer than 10 minutes and was canceled.",
+                "O login passou de 10 minutos e foi cancelado.",
+                "El inicio de sesión pasó de 10 minutos y se canceló."
+            )
+            .into())
+        }),
         _ = cancel.notified() => Err("cancelado".into()),
     }
 }
@@ -571,15 +729,19 @@ pub async fn openrouter_credits(cloud: State<'_, CloudAi>) -> Result<Credits, St
     match resp.status().as_u16() {
         200 => {
             let v: Value = resp.json().await.map_err(|e| e.to_string())?;
-            parse_account_credits(&v).ok_or_else(|| "O OpenRouter não informou os créditos.".into())
+            parse_account_credits(&v).ok_or_else(no_credits_info)
         }
         // O saldo da conta pode exigir uma chave de gestão; aí fica o gasto e o limite desta chave.
         403 => {
             let v = get_json(p, openrouter_headers(cloud.http.get(format!("{OPENROUTER_API}/key")).bearer_auth(&key))).await?;
-            parse_key_credits(&v).ok_or_else(|| "O OpenRouter não informou os créditos.".into())
+            parse_key_credits(&v).ok_or_else(no_credits_info)
         }
         s => Err(http_error(p, s, &resp.text().await.unwrap_or_default(), None)),
     }
+}
+
+fn no_credits_info() -> String {
+    tr!("OpenRouter didn't report the credits.", "O OpenRouter não informou os créditos.", "OpenRouter no informó los créditos.").into()
 }
 
 // ---------- Modelos ----------
@@ -824,7 +986,7 @@ async fn open_stream(cloud: &CloudAi, req: &CloudChatRequest, key: &str, cancel:
         let text = resp.text().await.unwrap_or_default();
         last_error = http_error(p, status.as_u16(), &text, Some(&req.model));
         // Só um 400 genérico vale a segunda tentativa; chave, saldo e modelo inexistente não mudam com ela.
-        if status != reqwest::StatusCode::BAD_REQUEST || !last_error.contains("recusou o pedido:") {
+        if status != reqwest::StatusCode::BAD_REQUEST || last_error != refused(p, &error_detail(&text)) {
             break;
         }
     }
@@ -839,7 +1001,7 @@ pub async fn cloud_chat(
     on_event: Channel<ChatEvent>,
 ) -> Result<ChatOutcome, String> {
     if request.model.trim().is_empty() {
-        return Err("Escolha um modelo.".into());
+        return Err(tr!("Choose a model.", "Escolha um modelo.", "Elige un modelo.").into());
     }
     let (_guard, cancel) = ai.track(&request.run_id);
     let started = Instant::now();
@@ -945,24 +1107,26 @@ mod tests {
     #[test]
     fn error_mapping() {
         let e = |p, s, b: &str| http_error(p, s, b, Some("x/y"));
-        assert_eq!(e(Provider::Openrouter, 401, r#"{"error":{"message":"No auth"}}"#), "A chave foi recusada pelo OpenRouter.");
-        assert_eq!(e(Provider::Openai, 401, "{}"), "A chave foi recusada pela OpenAI.");
+        assert_eq!(e(Provider::Openrouter, 401, r#"{"error":{"message":"No auth"}}"#), "The key was refused by OpenRouter.");
+        assert_eq!(e(Provider::Openai, 401, "{}"), "The key was refused by OpenAI.");
         assert_eq!(
             e(Provider::Google, 400, r#"[{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT"}}]"#),
-            "A chave foi recusada pelo Google Gemini."
+            "The key was refused by Google Gemini."
         );
-        assert!(e(Provider::Openrouter, 402, "{}").starts_with("Sem créditos no OpenRouter"));
-        assert!(e(Provider::Openai, 429, r#"{"error":{"code":"insufficient_quota"}}"#).starts_with("Sem créditos na OpenAI"));
-        assert!(e(Provider::Anthropic, 400, r#"{"error":{"message":"Your credit balance is too low"}}"#).starts_with("Sem créditos na Anthropic"));
-        assert_eq!(e(Provider::Anthropic, 429, "{}"), "Limite de uso da Anthropic atingido; tente em instantes.");
-        assert!(e(Provider::Anthropic, 529, "{}").contains("fora do ar"));
-        assert!(e(Provider::Openai, 404, r#"{"error":{"message":"The model `x` does not exist"}}"#).starts_with("O modelo x/y não existe na OpenAI"));
-        assert!(e(Provider::Openrouter, 400, r#"{"error":{"message":"x/y is not a valid model ID"}}"#).starts_with("O modelo x/y não existe no OpenRouter"));
-        assert!(e(Provider::Openrouter, 404, r#"{"error":{"message":"No endpoints found that support tool use."}}"#).contains("não aceita ferramentas"));
-        assert!(e(Provider::Openrouter, 403, r#"{"error":{"message":"Input was flagged"}}"#).contains("moderação"));
+        assert!(e(Provider::Openrouter, 402, "{}").starts_with("No credits on OpenRouter"));
+        assert!(e(Provider::Openai, 429, r#"{"error":{"code":"insufficient_quota"}}"#).starts_with("No credits on OpenAI"));
+        assert!(e(Provider::Anthropic, 400, r#"{"error":{"message":"Your credit balance is too low"}}"#).starts_with("No credits on Anthropic"));
+        assert_eq!(e(Provider::Anthropic, 429, "{}"), "Anthropic usage limit reached; try again in a moment.");
+        assert!(e(Provider::Anthropic, 529, "{}").contains("is down"));
+        assert!(e(Provider::Openai, 404, r#"{"error":{"message":"The model `x` does not exist"}}"#).starts_with("The model x/y doesn't exist on OpenAI"));
+        assert!(
+            e(Provider::Openrouter, 400, r#"{"error":{"message":"x/y is not a valid model ID"}}"#).starts_with("The model x/y doesn't exist on OpenRouter")
+        );
+        assert!(e(Provider::Openrouter, 404, r#"{"error":{"message":"No endpoints found that support tool use."}}"#).contains("doesn't support tools"));
+        assert!(e(Provider::Openrouter, 403, r#"{"error":{"message":"Input was flagged"}}"#).contains("content moderation"));
         assert_eq!(
             e(Provider::Openai, 400, r#"{"error":{"message":"Unsupported parameter: 'temperature'"}}"#),
-            "A OpenAI recusou o pedido: Unsupported parameter: 'temperature'"
+            "OpenAI refused the request: Unsupported parameter: 'temperature'"
         );
     }
 
@@ -1079,7 +1243,7 @@ mod tests {
     #[test]
     #[ignore]
     fn keyring_roundtrip() {
-        let entry = keyring::v1::Entry::new(KEYRING_SERVICE, "doable-test").unwrap();
+        let entry = keyring::v1::Entry::new(KEYRING_SERVICE, "opendoo-test").unwrap();
         entry.set_password("segredo-de-teste").unwrap();
         assert_eq!(entry.get_password().unwrap(), "segredo-de-teste");
         entry.delete_credential().unwrap();
@@ -1094,11 +1258,11 @@ mod tests {
         let cloud = CloudAi::new();
         for p in [Provider::Openrouter, Provider::Openai, Provider::Anthropic, Provider::Google] {
             let err = get_json(p, validation_request(&cloud.http, p, "sk-invalid")).await.unwrap_err();
-            assert!(err.starts_with("A chave foi recusada"), "{p:?}: {err}");
+            assert!(err.starts_with("The key was refused"), "{p:?}: {err}");
         }
     }
 
-    /// Chat de verdade quando há uma chave em `DOABLE_TEST_<PROVEDOR>_KEY` (e o modelo em `..._MODEL`).
+    /// Chat de verdade quando há uma chave em `OPENDOO_TEST_<PROVEDOR>_KEY` (e o modelo em `..._MODEL`).
     #[tokio::test]
     #[ignore]
     async fn real_chat_with_env_key() {
@@ -1111,9 +1275,9 @@ mod tests {
             (Provider::Google, "gemini-2.5-flash"),
         ];
         for (p, default_model) in defaults {
-            let var = format!("DOABLE_TEST_{}_KEY", p.id().to_uppercase());
+            let var = format!("OPENDOO_TEST_{}_KEY", p.id().to_uppercase());
             let Ok(key) = std::env::var(&var) else { continue };
-            let model = std::env::var(format!("DOABLE_TEST_{}_MODEL", p.id().to_uppercase())).unwrap_or_else(|_| default_model.into());
+            let model = std::env::var(format!("OPENDOO_TEST_{}_MODEL", p.id().to_uppercase())).unwrap_or_else(|_| default_model.into());
             let mut r = req(p);
             r.model = model;
             r.tool_choice = None;

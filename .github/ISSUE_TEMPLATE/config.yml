@@ -1,7 +1,7 @@
-# The issue forms are bilingual: Doable's users write in Portuguese (the app is in Brazilian Portuguese), while the
+# The issue forms are bilingual: OpenDoo's users write in Portuguese (the app is in Brazilian Portuguese), while the
 # code, README and contribution docs are in English for contributors. Either language is welcome in an issue.
 blank_issues_enabled: true
 contact_links:
   - name: Falha de segurança · Security vulnerability
-    url: https://github.com/Brunovncs/doable/security/advisories/new
+    url: https://github.com/Brunovncs/opendoo/security/advisories/new
     about: Mande em particular, não numa issue pública. · Report it privately, not in a public issue.

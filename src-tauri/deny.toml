@@ -27,15 +27,7 @@ allow = [
   "Unicode-3.0",
   "Unlicense",
   "Zlib",
-  "LicenseRef-Doable",
 ]
-
-# O próprio crate do Doable ainda não tem licença (todos os direitos reservados, ver README). Quando houver uma,
-# ponha no `license` do Cargo.toml e apague este bloco e o LicenseRef-Doable acima.
-[[licenses.clarify]]
-crate = "app"
-expression = "LicenseRef-Doable"
-license-files = []
 
 [bans]
 # O Tauri e o windows-rs puxam várias versões das mesmas crates; avisar é o bastante.

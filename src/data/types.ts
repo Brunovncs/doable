@@ -14,19 +14,19 @@ export interface Category {
   name: string;
 }
 
-/** Os grupos de ferramentas que o próprio Doable serve como MCP (`doable --mcp <grupo>`, em src-tauri). */
+/** Os grupos de ferramentas que o próprio OpenDoo serve como MCP (`opendoo --mcp <grupo>`, em src-tauri). */
 export type BuiltinGroup = "pc" | "net" | "files" | "docs" | "printers" | "link" | "calendar";
 
 /**
- * Como o Doable roda o MCP no app desktop. `npm`: um pacote público com `npx -y <package>`, numa versão fixada.
- * `builtin`: um grupo de ferramentas do próprio Doable, sem baixar nada. Argumentos e variáveis aceitam {data},
+ * Como o OpenDoo roda o MCP no app desktop. `npm`: um pacote público com `npx -y <package>`, numa versão fixada.
+ * `builtin`: um grupo de ferramentas do próprio OpenDoo, sem baixar nada. Argumentos e variáveis aceitam {data},
  * {home}, {downloads}, {documents} e {desktop}.
  */
 export type McpRuntime =
   | {
       kind: "npm";
       package: string;
-      /** Versão principal mínima do Node.js, a que o pacote declara em `engines` na versão fixada. Abaixo dela o Doable não roda o MCP. */
+      /** Versão principal mínima do Node.js, a que o pacote declara em `engines` na versão fixada. Abaixo dela o OpenDoo não roda o MCP. */
       node: number;
       args?: string[];
       env?: Record<string, string>;
@@ -100,7 +100,7 @@ export interface Action {
   can: string[];
   /**
    * O que ela nunca faz, além de mudar algo sem confirmação (que vale para todas e a tela já mostra). Só o que o
-   * Doable garante: a pasta do MCP, o modo só leitura, o que é enviado.
+   * OpenDoo garante: a pasta do MCP, o modo só leitura, o que é enviado.
    */
   never: string[];
   tags: string[];

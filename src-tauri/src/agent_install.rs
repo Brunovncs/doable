@@ -1,4 +1,4 @@
-//! Instalar um agente pelo próprio Doable, para quem nunca abriu um terminal.
+//! Instalar um agente pelo próprio OpenDoo, para quem nunca abriu um terminal.
 //!
 //! Baixa o programa oficial, na versão mais nova, direto da fonte do fabricante, e confere o arquivo antes de usar:
 //! - npm (Claude Code, Codex, Copilot, OpenCode): o pacote da plataforma, com o sha512 que o registro publica;
@@ -9,8 +9,8 @@
 //!
 //! Todo download tem teto de tamanho (`MAX_DOWNLOAD`) e o pacote aberto também (`MAX_UNPACKED`).
 //!
-//! Fica numa pasta do Doable (`<dados do app>/agents/<id>/<versão>`), sem mexer no PATH nem numa instalação que a pessoa
-//! já tenha: quando existe uma, o Doable usa ela. O login continua sendo do próprio programa, como sempre.
+//! Fica numa pasta do OpenDoo (`<dados do app>/agents/<id>/<versão>`), sem mexer no PATH nem numa instalação que a pessoa
+//! já tenha: quando existe uma, o OpenDoo usa ela. O login continua sendo do próprio programa, como sempre.
 
 use std::{
     collections::HashMap,
@@ -44,14 +44,14 @@ const SPACE_MARGIN: u64 = 300 * 1024 * 1024;
 const MAX_DOWNLOAD: u64 = 800 * 1024 * 1024;
 /// O maior pacote aberto aceito: um arquivo pequeno que abre em gigabytes (zip bomb) para no meio.
 const MAX_UNPACKED: u64 = 3 * 1024 * 1024 * 1024;
-/// Os únicos domínios de onde o Doable baixa, inclusive depois de um redirecionamento (o GitHub manda os arquivos das
+/// Os únicos domínios de onde o OpenDoo baixa, inclusive depois de um redirecionamento (o GitHub manda os arquivos das
 /// releases para `*.githubusercontent.com`).
 const ALLOWED_HOSTS: &[&str] = &["registry.npmjs.org", "api.github.com", "github.com", "downloads.cursor.com"];
 const ALLOWED_HOST_SUFFIXES: &[&str] = &[".githubusercontent.com"];
 
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 
-/// A pasta dos agentes instalados pelo Doable. Chamado uma vez, ao abrir o app.
+/// A pasta dos agentes instalados pelo OpenDoo. Chamado uma vez, ao abrir o app.
 pub fn init(app: &AppHandle) {
     if let Ok(dir) = app.path().app_local_data_dir() {
         let _ = ROOT.set(dir.join("agents"));
@@ -59,7 +59,9 @@ pub fn init(app: &AppHandle) {
 }
 
 fn root() -> Result<&'static PathBuf, String> {
-    ROOT.get().ok_or_else(|| "A pasta do Doable não está disponível.".to_owned())
+    ROOT.get().ok_or_else(|| {
+        tr!("OpenDoo's folder isn't available.", "A pasta do OpenDoo não está disponível.", "La carpeta de OpenDoo no está disponible.").to_owned()
+    })
 }
 
 // ---------- A cópia instalada ----------
@@ -86,7 +88,7 @@ pub struct Managed {
     pub version: String,
 }
 
-/// A cópia do agente que o Doable instalou, se houver e ainda estiver inteira.
+/// A cópia do agente que o OpenDoo instalou, se houver e ainda estiver inteira.
 pub fn managed(id: AgentId) -> Option<Managed> {
     let base = ROOT.get()?.join(id.slug());
     let manifest: Manifest = serde_json::from_slice(&std::fs::read(base.join(MANIFEST)).ok()?).ok()?;
@@ -114,12 +116,21 @@ enum Arch {
 impl Arch {
     fn current() -> Result<Self, String> {
         if !cfg!(windows) {
-            return Err("Por enquanto o Doable instala os agentes só no Windows. Use o comando de instalação.".into());
+            return Err(tr!(
+                "For now, OpenDoo can install agents only on Windows. Use the install command.",
+                "Por enquanto o OpenDoo instala os agentes só no Windows. Use o comando de instalação.",
+                "Por ahora, OpenDoo instala los agentes solo en Windows. Usa el comando de instalación."
+            )
+            .into());
         }
         match std::env::consts::ARCH {
             "x86_64" => Ok(Self::X64),
             "aarch64" => Ok(Self::Arm64),
-            other => Err(format!("Este computador ({other}) não tem uma versão pronta deste programa.")),
+            other => Err(tr!(
+                format!("This computer ({other}) has no ready-made version of this program."),
+                format!("Este computador ({other}) não tem uma versão pronta deste programa."),
+                format!("Esta computadora ({other}) no tiene una versión lista de este programa.")
+            )),
         }
     }
 
@@ -171,23 +182,29 @@ struct Artifact {
 
 fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
-        .user_agent(concat!("Doable/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("OpenDoo/", env!("CARGO_PKG_VERSION")))
         // Vale também para os redirecionamentos (o GitHub manda para outro domínio). O Cursor não publica hash, então
         // o HTTPS é tudo o que confere o arquivo dele.
         .https_only(true)
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() >= 10 {
-                attempt.error("redirecionamentos demais")
+                attempt.error(tr!("too many redirects", "redirecionamentos demais", "demasiadas redirecciones"))
             } else if attempt.url().host_str().is_some_and(allowed_host) {
                 attempt.follow()
             } else {
-                attempt.error("redirecionamento para um domínio que não é do fabricante")
+                attempt.error(tr!(
+                    "redirect to a domain that isn't the maker's",
+                    "redirecionamento para um domínio que não é do fabricante",
+                    "redirección a un dominio que no es del fabricante"
+                ))
             }
         }))
         .connect_timeout(Duration::from_secs(20))
         .read_timeout(Duration::from_secs(90))
         .build()
-        .map_err(|e| format!("Não consegui preparar o download: {e}"))
+        .map_err(|e| {
+            tr!(format!("Couldn't prepare the download: {e}"), format!("Não consegui preparar o download: {e}"), format!("No pude preparar la descarga: {e}"))
+        })
 }
 
 fn allowed_host(host: &str) -> bool {
@@ -203,21 +220,56 @@ async fn get_json(client: &reqwest::Client, url: &str, accept: Option<&str>) -> 
     let status = resp.status();
     if !status.is_success() {
         return Err(match status.as_u16() {
-            403 | 429 => "O servidor do fabricante pediu para esperar um pouco. Tente de novo em alguns minutos.".into(),
-            404 => "O fabricante não tem uma versão para este computador.".into(),
-            code => format!("O servidor do fabricante respondeu {code}. Tente de novo mais tarde."),
+            403 | 429 => tr!(
+                "The maker's server asked us to wait a bit. Try again in a few minutes.",
+                "O servidor do fabricante pediu para esperar um pouco. Tente de novo em alguns minutos.",
+                "El servidor del fabricante pidió esperar un poco. Inténtalo de nuevo en unos minutos."
+            )
+            .into(),
+            404 => tr!(
+                "The maker has no version for this computer.",
+                "O fabricante não tem uma versão para este computador.",
+                "El fabricante no tiene una versión para esta computadora."
+            )
+            .into(),
+            code => tr!(
+                format!("The maker's server answered {code}. Try again later."),
+                format!("O servidor do fabricante respondeu {code}. Tente de novo mais tarde."),
+                format!("El servidor del fabricante respondió {code}. Inténtalo de nuevo más tarde.")
+            ),
         });
     }
-    resp.json::<Value>().await.map_err(|_| "A resposta do servidor do fabricante veio num formato inesperado.".to_owned())
+    resp.json::<Value>().await.map_err(|_| {
+        tr!(
+            "The maker's server replied in an unexpected format.",
+            "A resposta do servidor do fabricante veio num formato inesperado.",
+            "La respuesta del servidor del fabricante llegó en un formato inesperado."
+        )
+        .to_owned()
+    })
 }
 
 fn network_error(e: reqwest::Error) -> String {
     if e.is_timeout() {
-        "A conexão ficou lenta demais. Confira a internet e tente de novo.".into()
+        tr!(
+            "The connection got too slow. Check the internet and try again.",
+            "A conexão ficou lenta demais. Confira a internet e tente de novo.",
+            "La conexión se volvió demasiado lenta. Revisa la conexión a internet e inténtalo de nuevo."
+        )
+        .into()
     } else if e.is_connect() {
-        "Não consegui conectar. Confira a internet e tente de novo.".into()
+        tr!(
+            "Couldn't connect. Check the internet and try again.",
+            "Não consegui conectar. Confira a internet e tente de novo.",
+            "No pude conectarme. Revisa la conexión a internet e inténtalo de nuevo."
+        )
+        .into()
     } else {
-        format!("A conexão caiu no meio do download. Tente de novo. ({e})")
+        tr!(
+            format!("The connection dropped during the download. Try again. ({e})"),
+            format!("A conexão caiu no meio do download. Tente de novo. ({e})"),
+            format!("La conexión se cayó en medio de la descarga. Inténtalo de nuevo. ({e})")
+        )
     }
 }
 
@@ -228,7 +280,11 @@ async fn resolve(client: &reqwest::Client, id: AgentId, arch: Arch) -> Result<Ar
         AgentId::Codex => {
             // As versões por plataforma ficam no próprio pacote `@openai/codex`, como `<versão>-win32-x64`.
             let latest = get_json(client, &format!("{NPM}/@openai%2fcodex/latest"), None).await?;
-            let version = latest["version"].as_str().filter(|v| valid_version(v)).ok_or("O npm não informou a versão do Codex.")?;
+            let version = latest["version"].as_str().filter(|v| valid_version(v)).ok_or(tr!(
+                "npm didn't report the Codex version.",
+                "O npm não informou a versão do Codex.",
+                "npm no informó la versión de Codex."
+            ))?;
             let mut artifact = npm(client, "@openai/codex", &format!("{version}-win32-{a}"), &["codex.exe"], &["codex-path"]).await?;
             artifact.version = version.to_owned();
             Ok(artifact)
@@ -250,10 +306,22 @@ async fn npm(
     path_dirs: &'static [&'static str],
 ) -> Result<Artifact, String> {
     let meta = get_json(client, &format!("{NPM}/{}/{version}", package.replace('/', "%2f")), None).await?;
-    let version = meta["version"].as_str().filter(|v| valid_version(v)).ok_or("O npm não informou a versão.")?;
-    let url = meta.pointer("/dist/tarball").and_then(Value::as_str).ok_or("O npm não informou o endereço do pacote.")?;
+    let version = meta["version"].as_str().filter(|v| valid_version(v)).ok_or(tr!(
+        "npm didn't report the version.",
+        "O npm não informou a versão.",
+        "npm no informó la versión."
+    ))?;
+    let url = meta.pointer("/dist/tarball").and_then(Value::as_str).ok_or(tr!(
+        "npm didn't report the package address.",
+        "O npm não informou o endereço do pacote.",
+        "npm no informó la dirección del paquete."
+    ))?;
     require_host(url, &["registry.npmjs.org"])?;
-    let integrity = meta.pointer("/dist/integrity").and_then(Value::as_str).ok_or("O npm não publicou o hash do pacote.")?;
+    let integrity = meta.pointer("/dist/integrity").and_then(Value::as_str).ok_or(tr!(
+        "npm didn't publish the package hash.",
+        "O npm não publicou o hash do pacote.",
+        "npm no publicó el hash del paquete."
+    ))?;
     Ok(Artifact {
         version: version.to_owned(),
         url: url.to_owned(),
@@ -269,16 +337,33 @@ async fn npm(
 
 async fn github(client: &reqwest::Client, repo: &str, asset: &str, exe_names: &'static [&'static str]) -> Result<Artifact, String> {
     let release = get_json(client, &format!("https://api.github.com/repos/{repo}/releases/latest"), Some("application/vnd.github+json")).await?;
-    let tag = release["tag_name"].as_str().ok_or("O GitHub não informou a versão.")?;
+    let tag =
+        release["tag_name"].as_str().ok_or(tr!("GitHub didn't report the version.", "O GitHub não informou a versão.", "GitHub no informó la versión."))?;
     let version = tag.trim_start_matches('v');
     if !valid_version(version) {
-        return Err("O GitHub informou uma versão estranha. Tente de novo mais tarde.".into());
+        return Err(tr!(
+            "GitHub reported an odd version. Try again later.",
+            "O GitHub informou uma versão estranha. Tente de novo mais tarde.",
+            "GitHub informó una versión extraña. Inténtalo de nuevo más tarde."
+        )
+        .into());
     }
-    let found =
-        release["assets"].as_array().and_then(|list| list.iter().find(|a| a["name"] == asset)).ok_or("Esta versão não tem um arquivo para este computador.")?;
-    let url = found["browser_download_url"].as_str().ok_or("O GitHub não informou o endereço do arquivo.")?;
+    let found = release["assets"].as_array().and_then(|list| list.iter().find(|a| a["name"] == asset)).ok_or(tr!(
+        "This version has no file for this computer.",
+        "Esta versão não tem um arquivo para este computador.",
+        "Esta versión no tiene un archivo para esta computadora."
+    ))?;
+    let url = found["browser_download_url"].as_str().ok_or(tr!(
+        "GitHub didn't report the file address.",
+        "O GitHub não informou o endereço do arquivo.",
+        "GitHub no informó la dirección del archivo."
+    ))?;
     require_host(url, &["github.com"])?;
-    let digest = found["digest"].as_str().ok_or("O GitHub não publicou o hash do arquivo, então não instalo.")?;
+    let digest = found["digest"].as_str().ok_or(tr!(
+        "GitHub didn't publish the file hash, so I won't install it.",
+        "O GitHub não publicou o hash do arquivo, então não instalo.",
+        "GitHub no publicó el hash del archivo, así que no lo instalo."
+    ))?;
     Ok(Artifact {
         version: version.to_owned(),
         url: url.to_owned(),
@@ -294,13 +379,25 @@ async fn github(client: &reqwest::Client, repo: &str, asset: &str, exe_names: &'
 
 async fn cursor(client: &reqwest::Client, arch: Arch) -> Result<Artifact, String> {
     let entry = get_json(client, CURSOR_REGISTRY, None).await?;
-    let version = entry["version"].as_str().filter(|v| valid_version(v)).ok_or("O registro não informou a versão do Cursor.")?;
+    let version = entry["version"].as_str().filter(|v| valid_version(v)).ok_or(tr!(
+        "The registry didn't report the Cursor version.",
+        "O registro não informou a versão do Cursor.",
+        "El registro no informó la versión de Cursor."
+    ))?;
     let key = format!("windows-{}", arch.rust());
-    let url =
-        entry.pointer(&format!("/distribution/binary/{key}/archive")).and_then(Value::as_str).ok_or("O Cursor não tem uma versão para este computador.")?;
+    let url = entry.pointer(&format!("/distribution/binary/{key}/archive")).and_then(Value::as_str).ok_or(tr!(
+        "Cursor has no version for this computer.",
+        "O Cursor não tem uma versão para este computador.",
+        "Cursor no tiene una versión para esta computadora."
+    ))?;
     require_host(url, &["downloads.cursor.com"])?;
     if !url.ends_with(".zip") {
-        return Err("O Cursor mudou o formato do download. Use a página de instalação.".into());
+        return Err(tr!(
+            "Cursor changed the download format. Use the install page.",
+            "O Cursor mudou o formato do download. Use a página de instalação.",
+            "Cursor cambió el formato de la descarga. Usa la página de instalación."
+        )
+        .into());
     }
     Ok(Artifact {
         version: version.to_owned(),
@@ -317,11 +414,16 @@ async fn cursor(client: &reqwest::Client, arch: Arch) -> Result<Artifact, String
 
 /// Só `https`, e só no domínio do fabricante.
 fn require_host(url: &str, hosts: &[&str]) -> Result<(), String> {
-    let parsed = url::Url::parse(url).map_err(|_| "Endereço de download inválido.".to_owned())?;
+    let parsed =
+        url::Url::parse(url).map_err(|_| tr!("Invalid download address.", "Endereço de download inválido.", "Dirección de descarga no válida.").to_owned())?;
     if parsed.scheme() == "https" && parsed.host_str().is_some_and(|h| hosts.contains(&h)) {
         Ok(())
     } else {
-        Err(format!("O endereço de download não é do fabricante ({url}). Não instalo."))
+        Err(tr!(
+            format!("The download address isn't the maker's ({url}). I won't install it."),
+            format!("O endereço de download não é do fabricante ({url}). Não instalo."),
+            format!("La dirección de descarga no es del fabricante ({url}). No lo instalo.")
+        ))
     }
 }
 
@@ -332,19 +434,35 @@ fn valid_version(v: &str) -> bool {
 
 fn parse_integrity(integrity: &str) -> Result<Expected, String> {
     // O npm pode listar mais de um hash separado por espaço; vale o sha512.
-    let b64 = integrity.split_whitespace().find_map(|h| h.strip_prefix("sha512-")).ok_or("O npm não publicou um sha512 do pacote.")?;
-    let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|_| "O hash publicado pelo npm está ilegível.".to_owned())?;
+    let b64 = integrity.split_whitespace().find_map(|h| h.strip_prefix("sha512-")).ok_or(tr!(
+        "npm didn't publish a sha512 for the package.",
+        "O npm não publicou um sha512 do pacote.",
+        "npm no publicó un sha512 del paquete."
+    ))?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|_| {
+        tr!("The hash npm published is unreadable.", "O hash publicado pelo npm está ilegível.", "El hash que publicó npm es ilegible.").to_owned()
+    })?;
     if bytes.len() != 64 {
-        return Err("O hash publicado pelo npm está ilegível.".into());
+        return Err(tr!("The hash npm published is unreadable.", "O hash publicado pelo npm está ilegível.", "El hash que publicó npm es ilegible.").into());
     }
     Ok(Expected::Sha512(bytes))
 }
 
 fn parse_github_digest(digest: &str) -> Result<Expected, String> {
-    let hex = digest.strip_prefix("sha256:").ok_or("O GitHub publicou um hash que não é sha256.")?;
-    let bytes = decode_hex(hex).ok_or("O hash publicado pelo GitHub está ilegível.")?;
+    let hex = digest.strip_prefix("sha256:").ok_or(tr!(
+        "GitHub published a hash that isn't sha256.",
+        "O GitHub publicou um hash que não é sha256.",
+        "GitHub publicó un hash que no es sha256."
+    ))?;
+    let bytes = decode_hex(hex).ok_or(tr!(
+        "The hash GitHub published is unreadable.",
+        "O hash publicado pelo GitHub está ilegível.",
+        "El hash que publicó GitHub es ilegible."
+    ))?;
     if bytes.len() != 32 {
-        return Err("O hash publicado pelo GitHub está ilegível.".into());
+        return Err(
+            tr!("The hash GitHub published is unreadable.", "O hash publicado pelo GitHub está ilegível.", "El hash que publicó GitHub es ilegible.").into()
+        );
     }
     Ok(Expected::Sha256(bytes))
 }
@@ -411,9 +529,9 @@ pub struct Installs {
 pub async fn agent_install(installs: State<'_, Installs>, id: AgentId, on_event: Channel<InstallEvent>) -> Result<InstallOutcome, String> {
     let ctl = Arc::new(InstallCtl::default());
     {
-        let mut running = installs.running.lock().map_err(|_| "estado travado")?;
+        let mut running = installs.running.lock().map_err(|_| tr!("internal state locked", "estado travado", "estado interno bloqueado"))?;
         if running.contains_key(&id) {
-            return Err("Já estou preparando este programa.".into());
+            return Err(tr!("I'm already setting up this program.", "Já estou preparando este programa.", "Ya estoy preparando este programa.").into());
         }
         running.insert(id, ctl.clone());
     }
@@ -436,22 +554,26 @@ pub async fn agent_install_cancel(installs: State<'_, Installs>, id: AgentId) ->
     Ok(())
 }
 
-/// Remove só a cópia que o Doable instalou. Uma instalação feita pela pessoa nunca é tocada.
+/// Remove só a cópia que o OpenDoo instalou. Uma instalação feita pela pessoa nunca é tocada.
 #[tauri::command]
 pub async fn agent_uninstall(installs: State<'_, Installs>, id: AgentId) -> Result<(), String> {
-    if installs.running.lock().map_err(|_| "estado travado")?.contains_key(&id) {
-        return Err("Espere a instalação terminar.".into());
+    if installs.running.lock().map_err(|_| tr!("internal state locked", "estado travado", "estado interno bloqueado"))?.contains_key(&id) {
+        return Err(tr!("Wait for the installation to finish.", "Espere a instalação terminar.", "Espera a que termine la instalación.").into());
     }
     let base = root()?.join(id.slug());
     if !tokio::fs::try_exists(&base).await.unwrap_or(false) {
         return Ok(());
     }
-    // O manifesto sai primeiro: mesmo se algum arquivo estiver em uso, o Doable para de usar esta cópia.
+    // O manifesto sai primeiro: mesmo se algum arquivo estiver em uso, o OpenDoo para de usar esta cópia.
     let _ = tokio::fs::remove_file(base.join(MANIFEST)).await;
-    tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&base))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|_| "Não consegui apagar todos os arquivos: feche o que estiver usando o programa e tente de novo.".to_owned())
+    tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&base)).await.map_err(|e| e.to_string())?.map_err(|_| {
+        tr!(
+            "Couldn't delete all the files: close anything that is using the program and try again.",
+            "Não consegui apagar todos os arquivos: feche o que estiver usando o programa e tente de novo.",
+            "No pude borrar todos los archivos: cierra lo que esté usando el programa e inténtalo de nuevo."
+        )
+        .to_owned()
+    })
 }
 
 async fn install(id: AgentId, ctl: &InstallCtl, emit: &impl Fn(InstallEvent)) -> Result<InstallOutcome, String> {
@@ -494,7 +616,12 @@ async fn install(id: AgentId, ctl: &InstallCtl, emit: &impl Fn(InstallEvent)) ->
     emit(InstallEvent::Checking);
     let check_path = placed.path_dirs.iter().map(|d| placed.target.join(d)).collect::<Vec<_>>();
     if agents::probe_version(&exe, id, &check_path).await.is_none() {
-        return Err("O programa baixado não abriu neste computador. Se o antivírus avisou algo, confira e tente de novo.".into());
+        return Err(tr!(
+            "The downloaded program didn't open on this computer. If your antivirus warned about something, check it and try again.",
+            "O programa baixado não abriu neste computador. Se o antivírus avisou algo, confira e tente de novo.",
+            "El programa descargado no abrió en esta computadora. Si el antivirus avisó algo, revísalo e inténtalo de nuevo."
+        )
+        .into());
     }
 
     let manifest = Manifest {
@@ -517,7 +644,12 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
 }
 
 fn too_big() -> String {
-    format!("O download passou de {} MB, bem mais que o esperado para este programa, então parei. Tente de novo mais tarde.", MAX_DOWNLOAD / (1024 * 1024))
+    let mb = MAX_DOWNLOAD / (1024 * 1024);
+    tr!(
+        format!("The download went over {mb} MB, much more than expected for this program, so I stopped. Try again later."),
+        format!("O download passou de {mb} MB, bem mais que o esperado para este programa, então parei. Tente de novo mais tarde."),
+        format!("La descarga pasó de {mb} MB, mucho más de lo esperado para este programa, así que me detuve. Inténtalo de nuevo más tarde.")
+    )
 }
 
 /// A pasta do agente sem restos de instalações interrompidas, o espaço conferido e a pasta do download criada.
@@ -525,10 +657,22 @@ async fn prepare(base: &Path, staging: &Path, artifact: &Artifact) -> Result<(),
     let (base, staging) = (base.to_owned(), staging.to_owned());
     let (size, unpacked) = (artifact.size, artifact.unpacked);
     blocking(move || {
-        std::fs::create_dir_all(&base).map_err(|e| format!("Não consegui criar a pasta do programa: {e}"))?;
+        std::fs::create_dir_all(&base).map_err(|e| {
+            tr!(
+                format!("Couldn't create the program's folder: {e}"),
+                format!("Não consegui criar a pasta do programa: {e}"),
+                format!("No pude crear la carpeta del programa: {e}")
+            )
+        })?;
         remove_leftovers(&base);
         check_space(&base, size, unpacked)?;
-        std::fs::create_dir_all(&staging).map_err(|e| format!("Não consegui criar a pasta do download: {e}"))
+        std::fs::create_dir_all(&staging).map_err(|e| {
+            tr!(
+                format!("Couldn't create the download folder: {e}"),
+                format!("Não consegui criar a pasta do download: {e}"),
+                format!("No pude crear la carpeta de la descarga: {e}")
+            )
+        })
     })
     .await?
 }
@@ -563,19 +707,27 @@ async fn place(base: &Path, files: &Path, artifact: &Artifact) -> Result<Placed,
     let (base, files, version) = (base.to_owned(), files.to_owned(), artifact.version.clone());
     let (exe_names, path_names) = (artifact.exe_names, artifact.path_dirs);
     blocking(move || {
-        let exe_rel = find_file(&files, exe_names).ok_or("O pacote baixado não tem o programa esperado. Use a página de instalação.")?;
+        let exe_rel = find_file(&files, exe_names).ok_or(tr!(
+            "The downloaded package doesn't have the expected program. Use the install page.",
+            "O pacote baixado não tem o programa esperado. Use a página de instalação.",
+            "El paquete descargado no tiene el programa esperado. Usa la página de instalación."
+        ))?;
         let path_dirs: Vec<PathBuf> = path_names.iter().filter_map(|name| find_dir(&files, name)).collect();
         let dir_name = free_name(&base, &version);
         let target = base.join(&dir_name);
-        std::fs::rename(&files, &target).map_err(|e| format!("Não consegui guardar o programa: {e}"))?;
+        std::fs::rename(&files, &target).map_err(|e| {
+            tr!(format!("Couldn't save the program: {e}"), format!("Não consegui guardar o programa: {e}"), format!("No pude guardar el programa: {e}"))
+        })?;
         Ok(Placed { dir_name, target, exe_rel, path_dirs })
     })
     .await?
 }
 
-/// Grava o manifesto de uma vez (arquivo temporário e troca): a partir daqui o Doable usa a versão nova.
+/// Grava o manifesto de uma vez (arquivo temporário e troca): a partir daqui o OpenDoo usa a versão nova.
 async fn commit(base: &Path, manifest: &Manifest) -> Result<(), String> {
-    let fail = |e: std::io::Error| format!("Não consegui guardar o programa: {e}");
+    let fail = |e: std::io::Error| {
+        tr!(format!("Couldn't save the program: {e}"), format!("Não consegui guardar o programa: {e}"), format!("No pude guardar el programa: {e}"))
+    };
     let tmp = base.join(format!("{MANIFEST}.tmp"));
     tokio::fs::write(&tmp, serde_json::to_vec_pretty(manifest).map_err(|e| e.to_string())?).await.map_err(fail)?;
     tokio::fs::rename(&tmp, base.join(MANIFEST)).await.map_err(fail)
@@ -614,7 +766,14 @@ fn check_space(base: &Path, size: Option<u64>, unpacked: Option<u64>) -> Result<
     let free =
         (&disks).into_iter().filter(|d| base.starts_with(d.mount_point())).max_by_key(|d| d.mount_point().as_os_str().len()).map(|d| d.available_space());
     match free {
-        Some(free) if free < need => Err(format!("Falta espaço no disco: o programa precisa de uns {} MB livres.", need / (1024 * 1024))),
+        Some(free) if free < need => {
+            let mb = need / (1024 * 1024);
+            Err(tr!(
+                format!("Not enough disk space: the program needs about {mb} MB free."),
+                format!("Falta espaço no disco: o programa precisa de uns {mb} MB livres."),
+                format!("Falta espacio en el disco: el programa necesita unos {mb} MB libres.")
+            ))
+        }
         _ => Ok(()),
     }
 }
@@ -626,13 +785,20 @@ async fn download(client: &reqwest::Client, artifact: &Artifact, file: &Path, ct
         _ = ctl.notify.notified() => return Err(CANCELLED.into()),
     };
     if !resp.status().is_success() {
-        return Err(format!("O download falhou (o servidor respondeu {}). Tente de novo mais tarde.", resp.status().as_u16()));
+        let code = resp.status().as_u16();
+        return Err(tr!(
+            format!("The download failed (the server answered {code}). Try again later."),
+            format!("O download falhou (o servidor respondeu {code}). Tente de novo mais tarde."),
+            format!("La descarga falló (el servidor respondió {code}). Inténtalo de nuevo más tarde.")
+        ));
     }
     let total = resp.content_length().or(artifact.size);
     if total.is_some_and(|t| t > MAX_DOWNLOAD) {
         return Err(too_big());
     }
-    let mut out = tokio::io::BufWriter::new(tokio::fs::File::create(file).await.map_err(|e| format!("Não consegui gravar o download: {e}"))?);
+    let mut out = tokio::io::BufWriter::new(tokio::fs::File::create(file).await.map_err(|e| {
+        tr!(format!("Couldn't save the download: {e}"), format!("Não consegui gravar o download: {e}"), format!("No pude guardar la descarga: {e}"))
+    })?);
     let mut hasher = Hasher::new(artifact.expected.as_ref());
     let mut stream = resp.bytes_stream();
     let mut received = 0u64;
@@ -664,19 +830,33 @@ async fn download(client: &reqwest::Client, artifact: &Artifact, file: &Path, ct
     out.flush().await.map_err(|e| write_error(&e))?;
     emit(InstallEvent::Downloading { version: artifact.version.clone(), received, total });
     if total.is_some_and(|t| t != received) {
-        return Err("O download veio incompleto. Tente de novo.".into());
+        return Err(tr!(
+            "The download is incomplete. Try again.",
+            "O download veio incompleto. Tente de novo.",
+            "La descarga llegó incompleta. Inténtalo de nuevo."
+        )
+        .into());
     }
 
     emit(InstallEvent::Verifying);
     let (matches, digest) = hasher.finish(artifact.expected.as_ref());
     if !matches {
-        return Err("O arquivo baixado não confere com o que o fabricante publicou, então não foi instalado. Tente de novo mais tarde.".into());
+        return Err(tr!(
+            "The downloaded file doesn't match what the maker published, so it wasn't installed. Try again later.",
+            "O arquivo baixado não confere com o que o fabricante publicou, então não foi instalado. Tente de novo mais tarde.",
+            "El archivo descargado no coincide con lo que publicó el fabricante, así que no se instaló. Inténtalo de nuevo más tarde."
+        )
+        .into());
     }
     Ok(digest)
 }
 
 fn write_error(e: &std::io::Error) -> String {
-    if e.raw_os_error() == Some(112) { "O disco encheu durante o download.".into() } else { format!("Não consegui gravar o download: {e}") }
+    if e.raw_os_error() == Some(112) {
+        tr!("The disk filled up during the download.", "O disco encheu durante o download.", "El disco se llenó durante la descarga.").into()
+    } else {
+        tr!(format!("Couldn't save the download: {e}"), format!("Não consegui gravar o download: {e}"), format!("No pude guardar la descarga: {e}"))
+    }
 }
 
 enum Hasher {
@@ -726,18 +906,41 @@ fn extract(archive: Archive, file: &Path, dest: &Path, cancelled: &AtomicBool) -
 
 /// Grava um arquivo do pacote, somando ao total aberto; passou de `limit`, para.
 fn write_limited(reader: impl std::io::Read, target: &Path, written: &mut u64, limit: u64) -> Result<(), String> {
-    let mut out = File::create(target).map_err(|e| format!("Não consegui abrir o pacote baixado: {e}"))?;
+    let mut out = File::create(target).map_err(|e| {
+        tr!(
+            format!("Couldn't open the downloaded package: {e}"),
+            format!("Não consegui abrir o pacote baixado: {e}"),
+            format!("No pude abrir el paquete descargado: {e}")
+        )
+    })?;
     let left = limit.saturating_sub(*written);
-    let copied = std::io::copy(&mut reader.take(left.saturating_add(1)), &mut out).map_err(|e| format!("Não consegui abrir o pacote baixado: {e}"))?;
+    let copied = std::io::copy(&mut reader.take(left.saturating_add(1)), &mut out).map_err(|e| {
+        tr!(
+            format!("Couldn't open the downloaded package: {e}"),
+            format!("Não consegui abrir o pacote baixado: {e}"),
+            format!("No pude abrir el paquete descargado: {e}")
+        )
+    })?;
     *written += copied;
     if *written > limit {
-        return Err(format!("O pacote baixado abre em mais de {} MB, bem mais que o esperado, então parei.", limit / (1024 * 1024)));
+        let mb = limit / (1024 * 1024);
+        return Err(tr!(
+            format!("The downloaded package unpacks to more than {mb} MB, much more than expected, so I stopped."),
+            format!("O pacote baixado abre em mais de {mb} MB, bem mais que o esperado, então parei."),
+            format!("El paquete descargado se abre en más de {mb} MB, mucho más de lo esperado, así que me detuve.")
+        ));
     }
     Ok(())
 }
 
 fn extract_up_to(archive: Archive, file: &Path, dest: &Path, cancelled: &AtomicBool, limit: u64) -> Result<(), String> {
-    let fail = |e: &dyn std::fmt::Display| format!("Não consegui abrir o pacote baixado: {e}");
+    let fail = |e: &dyn std::fmt::Display| {
+        tr!(
+            format!("Couldn't open the downloaded package: {e}"),
+            format!("Não consegui abrir o pacote baixado: {e}"),
+            format!("No pude abrir el paquete descargado: {e}")
+        )
+    };
     std::fs::create_dir_all(dest).map_err(|e| fail(&e))?;
     let input = File::open(file).map_err(|e| fail(&e))?;
     let mut written = 0u64;
@@ -886,7 +1089,7 @@ mod tests {
 
     #[test]
     fn hasher_checks() {
-        let data = b"doable";
+        let data = b"opendoo";
         let sha256 = Sha256::digest(data).to_vec();
         let sha512 = Sha512::digest(data).to_vec();
         for (expected, ok) in [
@@ -925,7 +1128,7 @@ mod tests {
 
     #[test]
     fn extracts_npm_and_zip() {
-        let dir = std::env::temp_dir().join(format!("doable-extract-{}", millis()));
+        let dir = std::env::temp_dir().join(format!("opendoo-extract-{}", millis()));
         let _cleanup = RemoveOnDrop(dir.clone());
         std::fs::create_dir_all(&dir).unwrap();
 
@@ -964,7 +1167,7 @@ mod tests {
         assert!(extract(Archive::Zip, &zip_path, &dir.join("c"), &AtomicBool::new(true)).is_err());
         // Um pacote que abre em mais que o teto para no meio.
         let err = extract_up_to(Archive::NpmTgz, &tgz, &dir.join("grande"), &AtomicBool::new(false), 4).unwrap_err();
-        assert!(err.contains("mais de"), "{err}");
+        assert!(err.contains("more than"), "{err}");
     }
 
     #[test]
@@ -977,16 +1180,16 @@ mod tests {
         }
     }
 
-    /// Instala de verdade numa pasta temporária, baixando do fabricante. `DOABLE_INSTALL=claude-code,codex`
+    /// Instala de verdade numa pasta temporária, baixando do fabricante. `OPENDOO_INSTALL=claude-code,codex`
     /// escolhe quais (padrão: opencode). `cargo test --lib agent_install::tests::real_install -- --ignored --nocapture`
     #[tokio::test]
     #[ignore]
     async fn real_install() {
         let _ = rustls::crypto::ring::default_provider().install_default();
-        let dir = std::env::temp_dir().join(format!("doable-install-{}", millis()));
+        let dir = std::env::temp_dir().join(format!("opendoo-install-{}", millis()));
         let _ = ROOT.set(dir.clone());
         let _cleanup = RemoveOnDrop(dir.clone());
-        let wanted = std::env::var("DOABLE_INSTALL").unwrap_or_else(|_| "opencode".into());
+        let wanted = std::env::var("OPENDOO_INSTALL").unwrap_or_else(|_| "opencode".into());
         for slug in wanted.split(',') {
             let id: AgentId = serde_json::from_value(Value::String(slug.trim().into())).expect("agente");
             let ctl = InstallCtl::default();

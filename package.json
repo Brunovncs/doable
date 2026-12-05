@@ -1,7 +1,8 @@
 {
-  "name": "doable",
+  "name": "opendoo",
   "private": true,
-  "version": "0.3.0",
+  "license": "MIT",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,6 +10,7 @@
     "typecheck": "tsc -b",
     "lint": "oxlint --deny-warnings",
     "test": "vitest run",
+    "installer:art": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/installer-art.ps1",
     "preview": "vite preview",
     "tauri": "tauri",
     "version:check": "node scripts/version.mjs",

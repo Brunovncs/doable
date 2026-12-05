@@ -3,6 +3,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { desktop, errorText } from "@/agent/bridge";
+import { texts } from "@/i18n";
 
 /**
  * Atualização automática como máquina de estados explícita. A tela só lê o estado; quem muda é `send`, que aplica
@@ -66,13 +67,34 @@ export function transition(state: UpdateState, event: UpdateEvent): UpdateState 
   }
 }
 
-/** O plugin responde em inglês; os erros que a pessoa pode ver ganham uma frase em português. */
+const t = texts({
+  en: {
+    noServer: "the update server didn't respond.",
+    badSignature: "the update's signature doesn't match, so it wasn't installed.",
+    timeout: "the connection took too long.",
+    offline: "no internet connection.",
+  },
+  "pt-BR": {
+    noServer: "o servidor de atualizações não respondeu.",
+    badSignature: "a assinatura da atualização não confere, então ela não foi instalada.",
+    timeout: "a conexão demorou demais.",
+    offline: "sem conexão com a internet.",
+  },
+  es: {
+    noServer: "el servidor de actualizaciones no respondió.",
+    badSignature: "la firma de la actualización no coincide, así que no se instaló.",
+    timeout: "la conexión tardó demasiado.",
+    offline: "sin conexión a internet.",
+  },
+});
+
+/** O plugin responde em inglês técnico; os erros que a pessoa pode ver ganham uma frase simples no idioma do app. */
 function friendly(error: unknown): string {
   const text = errorText(error);
-  if (/valid release JSON|did not respond|404/i.test(text)) return "o servidor de atualizações não respondeu.";
-  if (/signature/i.test(text)) return "a assinatura da atualização não confere, então ela não foi instalada.";
-  if (/timed out|timeout/i.test(text)) return "a conexão demorou demais.";
-  if (/dns|connect|network|offline/i.test(text)) return "sem conexão com a internet.";
+  if (/valid release JSON|did not respond|404/i.test(text)) return t().noServer;
+  if (/signature/i.test(text)) return t().badSignature;
+  if (/timed out|timeout/i.test(text)) return t().timeout;
+  if (/dns|connect|network|offline/i.test(text)) return t().offline;
   return text;
 }
 
@@ -168,7 +190,7 @@ export function useAutoUpdate(enabled: boolean) {
   }, [enabled]);
 }
 
-const VERSION_KEY = "doable:lastVersion";
+const VERSION_KEY = "opendoo:lastVersion";
 
 /** Versão em uso e, logo depois de uma atualização, a versão anterior (para avisar uma vez). */
 export function useAppVersion(): { version: string | null; updatedFrom: string | null } {

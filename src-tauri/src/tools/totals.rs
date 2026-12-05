@@ -1,4 +1,4 @@
-//! Somas calculadas no próprio Doable, sobre todas as linhas de uma planilha, CSV ou extrato OFX. O modelo só recebe
+//! Somas calculadas no próprio OpenDoo, sobre todas as linhas de uma planilha, CSV ou extrato OFX. O modelo só recebe
 //! o começo do texto (os resultados grandes são cortados); somar à mão o que ele viu daria um total errado com cara
 //! de certo. Estes números vão no campo `totais`, no começo do resultado.
 
@@ -206,7 +206,10 @@ impl Table {
     }
 
     fn name(&self, i: usize) -> String {
-        self.header.get(i).filter(|h| !h.is_empty()).cloned().unwrap_or_else(|| format!("coluna {}", letters(i)))
+        self.header.get(i).filter(|h| !h.is_empty()).cloned().unwrap_or_else(|| {
+            let letter = letters(i);
+            tr!(format!("column {letter}"), format!("coluna {letter}"), format!("columna {letter}"))
+        })
     }
 
     /// As somas por coluna numérica e, se der para reconhecer a coluna de valor (ou as de crédito e débito), as

@@ -1,4 +1,26 @@
 import type { Sky, Visual } from "@/data/types";
+import { locale, texts } from "@/i18n";
+
+const t = texts({
+  en: {
+    today: "Today",
+    tomorrow: "Tomorrow",
+    nextDays: (n: number) => `Next ${n} days`,
+    rainiest: (day: string) => `Best chance of rain: ${day}`,
+  },
+  "pt-BR": {
+    today: "Hoje",
+    tomorrow: "Amanhã",
+    nextDays: (n: number) => `Próximos ${n} dias`,
+    rainiest: (day: string) => `Mais chance de chuva: ${day.toLowerCase()}`,
+  },
+  es: {
+    today: "Hoy",
+    tomorrow: "Mañana",
+    nextDays: (n: number) => `Próximos ${n} días`,
+    rainiest: (day: string) => `Más probabilidad de lluvia: ${day.toLowerCase()}`,
+  },
+});
 
 /**
  * Previsão do Open-Meteo em blocos. O servidor repassa o JSON da API (`daily.time`, `temperature_2m_max`...); se o
@@ -21,12 +43,12 @@ export function openMeteoVisuals(name: string, result: unknown): Visual[] {
   // Um dia sem máxima ou mínima (o Open-Meteo manda `null` no fim da janela) fica de fora em vez de virar "NaN°".
   const days = time
     .slice(0, 7)
-    .map((t, i) => ({ label: dayLabel(t, i), max: max[i], min: min[i], rain: hasRain ? finite(rain[i]) : undefined, rainMm: !hasRain && hasMm ? finite(mm[i]) : undefined, sky: sky(finite(codes[i])) }))
+    .map((iso, i) => ({ label: dayLabel(iso, i), max: max[i], min: min[i], rain: hasRain ? finite(rain[i]) : undefined, rainMm: !hasRain && hasMm ? finite(mm[i]) : undefined, sky: sky(finite(codes[i])) }))
     .filter(d => Number.isFinite(d.max) && Number.isFinite(d.min));
   if (!days.length) return [];
   const wettest = days.reduce((a, b) => ((b.rain ?? 0) > (a.rain ?? 0) ? b : a), days[0]);
-  const caption = wettest && (wettest.rain ?? 0) >= 60 ? `Mais chance de chuva: ${wettest.label.toLowerCase()}` : undefined;
-  return [{ type: "forecast", title: days.length > 1 ? `Próximos ${days.length} dias` : "Hoje", caption, days }];
+  const caption = wettest && (wettest.rain ?? 0) >= 60 ? t().rainiest(wettest.label) : undefined;
+  return [{ type: "forecast", title: days.length > 1 ? t().nextDays(days.length) : t().today, caption, days }];
 }
 
 function findDaily(v: unknown, depth: number): Record<string, unknown> | null {
@@ -47,11 +69,11 @@ const nums = (v: unknown): number[] => (Array.isArray(v) ? v.map(x => (typeof x 
 const finite = (x: number | undefined) => (x !== undefined && Number.isFinite(x) ? x : undefined);
 
 function dayLabel(iso: string, i: number): string {
-  if (i === 0) return "Hoje";
-  if (i === 1) return "Amanhã";
+  if (i === 0) return t().today;
+  if (i === 1) return t().tomorrow;
   const d = new Date(`${iso.slice(0, 10)}T12:00:00`);
   if (Number.isNaN(d.getTime())) return iso;
-  const week = d.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "");
+  const week = d.toLocaleDateString(locale(), { weekday: "short" }).replace(".", "");
   return `${week[0].toUpperCase()}${week.slice(1)}, ${d.getDate()}`;
 }
 

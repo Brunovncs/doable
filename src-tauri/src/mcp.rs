@@ -1,9 +1,9 @@
 //! Cliente MCP (Model Context Protocol) por stdio.
 //!
-//! O agente local "instala" um MCP pedindo ao Rust para rodá-lo com `npx -y <pacote>`. O Doable usa um cache npm
-//! e uma pasta de dados só dele, então um MCP instalado pelo Doable não reaproveita nada que outro programa já
+//! O agente local "instala" um MCP pedindo ao Rust para rodá-lo com `npx -y <pacote>`. O OpenDoo usa um cache npm
+//! e uma pasta de dados só dele, então um MCP instalado pelo OpenDoo não reaproveita nada que outro programa já
 //! tenha baixado neste computador. O webview não escolhe o comando: só nome de pacote e argumentos validados.
-//! Os MCPs embutidos (`builtin`) rodam o próprio executável do Doable com `--mcp <grupo>` (doable_mcp.rs).
+//! Os MCPs embutidos (`builtin`) rodam o próprio executável do OpenDoo com `--mcp <grupo>` (opendoo_mcp.rs).
 
 use std::{
     collections::HashMap,
@@ -48,8 +48,8 @@ pub struct McpHub {
     starting: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
-/// Um MCP do catálogo: um pacote npm (`package` e `node`) ou um dos MCPs embutidos no próprio Doable (`builtin`,
-/// o grupo de doable_mcp.rs). Exatamente um dos dois.
+/// Um MCP do catálogo: um pacote npm (`package` e `node`) ou um dos MCPs embutidos no próprio OpenDoo (`builtin`,
+/// o grupo de opendoo_mcp.rs). Exatamente um dos dois.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpSpec {
@@ -81,28 +81,55 @@ impl McpSpec {
     /// Confere o que veio do webview antes de rodar qualquer coisa.
     pub fn launch(&self) -> Result<Launch<'_>, String> {
         if !valid_id(&self.id) {
-            return Err("Ferramenta inválida.".into());
+            return Err(tr!("Invalid tool.", "Ferramenta inválida.", "Herramienta no válida.").into());
         }
         let launch = match (self.package.as_deref(), self.builtin.as_deref()) {
             (Some(package), None) if valid_package(package) => {
-                Launch::Package { package, node: self.node.ok_or_else(|| format!("A ferramenta {} não diz qual Node.js precisa.", self.id))? }
+                let id = &self.id;
+                let node = self.node.ok_or_else(|| {
+                    tr!(
+                        format!("The tool {id} doesn't say which Node.js it needs."),
+                        format!("A ferramenta {id} não diz qual Node.js precisa."),
+                        format!("La herramienta {id} no dice qué Node.js necesita.")
+                    )
+                })?;
+                Launch::Package { package, node }
             }
-            (None, Some(group)) if crate::doable_mcp::GROUPS.contains(&group) => {
+            (None, Some(group)) if crate::opendoo_mcp::GROUPS.contains(&group) => {
                 if let Some(bad) = self.args.iter().find(|a| !BUILTIN_ARGS.contains(&a.as_str())) {
-                    return Err(format!("Argumento não permitido: {bad}"));
+                    return Err(arg_not_allowed(bad));
                 }
                 Launch::Builtin { group }
             }
-            _ => return Err(format!("Ferramenta inválida: {}", self.id)),
+            _ => {
+                let id = &self.id;
+                return Err(tr!(format!("Invalid tool: {id}"), format!("Ferramenta inválida: {id}"), format!("Herramienta no válida: {id}")));
+            }
         };
         if let Some(bad) = self.args.iter().find(|a| !valid_arg(a)) {
-            return Err(format!("Argumento não permitido: {bad}"));
+            return Err(arg_not_allowed(bad));
         }
         if let Some((k, _)) = self.env.iter().find(|(k, v)| !valid_env_key(k) || !valid_arg(v)) {
-            return Err(format!("Variável de ambiente não permitida: {k}. O Doable só repassa as configurações conhecidas do catálogo."));
+            return Err(tr!(
+                format!("Environment variable not allowed: {k}. OpenDoo only passes on the known settings from the catalog."),
+                format!("Variável de ambiente não permitida: {k}. O OpenDoo só repassa as configurações conhecidas do catálogo."),
+                format!("Variable de entorno no permitida: {k}. OpenDoo solo pasa las configuraciones conocidas del catálogo.")
+            ));
         }
         Ok(launch)
     }
+}
+
+fn arg_not_allowed(arg: &str) -> String {
+    tr!(format!("Argument not allowed: {arg}"), format!("Argumento não permitido: {arg}"), format!("Argumento no permitido: {arg}"))
+}
+
+fn no_exe(e: std::io::Error) -> String {
+    tr!(
+        format!("Couldn't find the OpenDoo program file: {e}"),
+        format!("Não achei o executável do OpenDoo: {e}"),
+        format!("No encontré el ejecutable de OpenDoo: {e}")
+    )
 }
 
 /// As variáveis de ambiente que o catálogo (src/data/catalog.ts) passa aos MCPs. Só estas: uma variável qualquer pode
@@ -111,7 +138,7 @@ impl McpSpec {
 const ALLOWED_ENV: &[&str] =
     &["AGENTICDISK_HOME", "DDG_MAX_RESULTS", "DDG_MAX_SNIPPET_LENGTH", "DDG_OUTPUT_FORMAT", "RATE_LIMIT_PER_SECOND", "LOG_LEVEL", "DEFAULT_LIMIT"];
 
-/// `doable --npx -y <pacote> [args]`: o agente roda um MCP de pacote por aqui, e não por `cmd /c npx ...`. O cmd
+/// `opendoo --npx -y <pacote> [args]`: o agente roda um MCP de pacote por aqui, e não por `cmd /c npx ...`. O cmd
 /// interpretaria `&`, `%` e `^` dos caminhos (uma pasta "OneDrive - Empresa & Cia" quebraria ou viraria outro comando);
 /// o Rust abre o `npx.cmd` escapando cada argumento. O stdio é o do agente, e o node morre junto com este processo.
 pub fn run_npx(args: &[String]) -> i32 {
@@ -128,12 +155,12 @@ pub fn run_npx(args: &[String]) -> i32 {
     })
 }
 
-/// Como o agente roda um MCP de pacote: no Windows pelo próprio Doable (`run_npx`), fora dele pelo `npx` direto.
+/// Como o agente roda um MCP de pacote: no Windows pelo próprio OpenDoo (`run_npx`), fora dele pelo `npx` direto.
 pub fn npx_command(package: &str, args: impl IntoIterator<Item = String>) -> Result<(String, Vec<String>), String> {
     let mut all = Vec::new();
     let program = if cfg!(windows) {
         all.push("--npx".to_owned());
-        std::env::current_exe().map_err(|e| format!("Não achei o executável do Doable: {e}"))?.display().to_string()
+        std::env::current_exe().map_err(no_exe)?.display().to_string()
     } else {
         "npx".to_owned()
     };
@@ -142,11 +169,13 @@ pub fn npx_command(package: &str, args: impl IntoIterator<Item = String>) -> Res
     Ok((program, all))
 }
 
-/// O próprio executável do Doable com `--mcp <grupo>`: o MCP embutido não depende de Node nem de download.
+/// O próprio executável do OpenDoo com `--mcp <grupo>`: o MCP embutido não depende de Node nem de download.
 pub fn builtin_command(group: &str, args: &[String]) -> Result<(PathBuf, Vec<String>), String> {
-    let exe = std::env::current_exe().map_err(|e| format!("Não achei o executável do Doable: {e}"))?;
+    let exe = std::env::current_exe().map_err(no_exe)?;
     let mut all = vec!["--mcp".to_owned(), group.to_owned()];
     all.extend(args.iter().cloned());
+    // As ferramentas respondem no idioma do app, também quando quem as abre é um agente.
+    all.extend(["--lang".to_owned(), crate::i18n::code().to_owned()]);
     Ok((exe, all))
 }
 
@@ -158,7 +187,7 @@ pub struct StartInfo {
     pub server_name: Option<String>,
     pub server_version: Option<String>,
     pub ms: u64,
-    /// Primeira vez que o Doable roda este MCP: o npx baixou o pacote agora.
+    /// Primeira vez que o OpenDoo roda este MCP: o npx baixou o pacote agora.
     pub first_run: bool,
 }
 
@@ -237,19 +266,41 @@ pub fn node_major(version: &str) -> Option<u32> {
 
 /// O que dizer a quem não tem o Node.js que o MCP pede. `None` quando o Node instalado serve.
 ///
-/// O npx só avisa e roda assim mesmo. O Doable para antes: um MCP que move arquivos não deve rodar num Node que o
+/// O npx só avisa e roda assim mesmo. O OpenDoo para antes: um MCP que move arquivos não deve rodar num Node que o
 /// autor do pacote não cobre, e "atualize o Node.js" é um erro que a pessoa consegue resolver.
 pub fn node_problem(installed: Option<&str>, required: u32) -> Option<String> {
-    let need = format!("Para esta ação o Doable usa o Node.js, um programa gratuito, na versão {required} ou mais nova");
-    // O Doable lê o PATH ao abrir: o Node.js recém-instalado só aparece depois de fechar e abrir o app.
-    let how = format!(
-        "Baixe em https://nodejs.org o instalador da versão LTS (a recomendada, se for a {required} ou mais nova), instale, feche o Doable e abra de novo."
+    let need = tr!(
+        format!("For this action OpenDoo uses Node.js, a free program, version {required} or newer"),
+        format!("Para esta ação o OpenDoo usa o Node.js, um programa gratuito, na versão {required} ou mais nova"),
+        format!("Para esta acción OpenDoo usa Node.js, un programa gratuito, en la versión {required} o más reciente")
+    );
+    // O OpenDoo lê o PATH ao abrir: o Node.js recém-instalado só aparece depois de fechar e abrir o app.
+    let how = tr!(
+        format!(
+            "Download the LTS installer from https://nodejs.org (the recommended one, if it's {required} or newer), install it, close OpenDoo and open it again."
+        ),
+        format!(
+            "Baixe em https://nodejs.org o instalador da versão LTS (a recomendada, se for a {required} ou mais nova), instale, feche o OpenDoo e abra de novo."
+        ),
+        format!(
+            "Descarga desde https://nodejs.org el instalador de la versión LTS (la recomendada, si es la {required} o más reciente), instálalo, cierra OpenDoo y ábrelo de nuevo."
+        )
     );
     let Some(version) = installed else {
-        return Some(format!("{need}, e ele não está instalado neste computador. {how}"));
+        return Some(tr!(
+            format!("{need}, and it isn't installed on this computer. {how}"),
+            format!("{need}, e ele não está instalado neste computador. {how}"),
+            format!("{need}, y no está instalado en esta computadora. {how}")
+        ));
     };
     let have = version.trim().trim_start_matches('v');
-    (node_major(version)? < required).then(|| format!("{need}, e este computador tem o Node.js {have}, que é antigo demais. {how}"))
+    (node_major(version)? < required).then(|| {
+        tr!(
+            format!("{need}, and this computer has Node.js {have}, which is too old. {how}"),
+            format!("{need}, e este computador tem o Node.js {have}, que é antigo demais. {how}"),
+            format!("{need}, y esta computadora tiene Node.js {have}, que es demasiado antiguo. {how}")
+        )
+    })
 }
 
 /// O que `node --version` responde neste computador, ou `None` se não há Node.js no PATH.
@@ -264,8 +315,17 @@ impl Server {
     async fn request(&self, method: &str, params: Value, timeout: Duration) -> Reply {
         self.rpc.request(method, params, timeout).await.map_err(|e| match e {
             RpcError::Closed => self.dead_message(),
-            RpcError::Timeout { .. } => format!("A ferramenta não respondeu em {} s ({method}).", timeout.as_secs()),
-            RpcError::Remote { message, .. } if message.is_empty() => "A ferramenta respondeu com um erro.".into(),
+            RpcError::Timeout { .. } => {
+                let secs = timeout.as_secs();
+                tr!(
+                    format!("The tool didn't respond within {secs} s ({method})."),
+                    format!("A ferramenta não respondeu em {secs} s ({method})."),
+                    format!("La herramienta no respondió en {secs} s ({method}).")
+                )
+            }
+            RpcError::Remote { message, .. } if message.is_empty() => {
+                tr!("The tool responded with an error.", "A ferramenta respondeu com um erro.", "La herramienta respondió con un error.").into()
+            }
             // O erro vem do pacote de terceiros e pode repetir a chave ou o token que ele recebeu.
             RpcError::Remote { message, .. } => crate::redact::redact(&message),
         })
@@ -273,7 +333,13 @@ impl Server {
 
     fn dead_message(&self) -> String {
         let tail = self.stderr.reason(6);
-        if tail.is_empty() { "A ferramenta fechou sem explicar o motivo.".into() } else { format!("A ferramenta fechou: {}", tail.join(" | ")) }
+        if tail.is_empty() {
+            tr!("The tool closed without explaining why.", "A ferramenta fechou sem explicar o motivo.", "La herramienta se cerró sin explicar el motivo.")
+                .into()
+        } else {
+            let tail = tail.join(" | ");
+            tr!(format!("The tool closed: {tail}"), format!("A ferramenta fechou: {tail}"), format!("La herramienta se cerró: {tail}"))
+        }
     }
 
     fn alive(&self) -> bool {
@@ -305,7 +371,10 @@ pub async fn dirs(app: &AppHandle, id: &str) -> Result<(PathBuf, PathBuf, PathBu
     let data = base.join("data").join(id);
     let marker = base.join("installed").join(id);
     for d in [&cache, &data, &base.join("installed")] {
-        tokio::fs::create_dir_all(d).await.map_err(|e| format!("Não consegui criar {}: {e}", d.display()))?;
+        tokio::fs::create_dir_all(d).await.map_err(|e| {
+            let d = d.display();
+            tr!(format!("Couldn't create {d}: {e}"), format!("Não consegui criar {d}: {e}"), format!("No pude crear {d}: {e}"))
+        })?;
     }
     Ok((cache, data, marker))
 }
@@ -320,7 +389,13 @@ async fn spawn(app: &AppHandle, spec: &McpSpec) -> Result<Arc<Server>, String> {
             for (k, v) in &spec.env {
                 cmd.env(k, v);
             }
-            let tree = Tree::spawn(&mut cmd).map_err(|e| format!("Não consegui abrir uma ferramenta do próprio Doable: {e}"))?;
+            let tree = Tree::spawn(&mut cmd).map_err(|e| {
+                tr!(
+                    format!("Couldn't open one of OpenDoo's own tools: {e}"),
+                    format!("Não consegui abrir uma ferramenta do próprio OpenDoo: {e}"),
+                    format!("No pude abrir una herramienta del propio OpenDoo: {e}")
+                )
+            })?;
             return Server::attach(tree);
         }
     };
@@ -346,7 +421,13 @@ async fn spawn(app: &AppHandle, spec: &McpSpec) -> Result<Arc<Server>, String> {
         cmd.env(k, expand(v, &folders));
     }
 
-    let tree = Tree::spawn(&mut cmd).map_err(|e| format!("Não consegui rodar o npx (o Node.js está instalado?): {e}"))?;
+    let tree = Tree::spawn(&mut cmd).map_err(|e| {
+        tr!(
+            format!("Couldn't run npx (is Node.js installed?): {e}"),
+            format!("Não consegui rodar o npx (o Node.js está instalado?): {e}"),
+            format!("No pude ejecutar npx (¿está instalado Node.js?): {e}")
+        )
+    })?;
     Server::attach(tree)
 }
 
@@ -366,7 +447,7 @@ impl Server {
                 let _ = match method.as_str() {
                     "ping" => responder.respond(id, json!({})).await,
                     "roots/list" => responder.respond(id, json!({ "roots": [] })).await,
-                    _ => responder.respond_error(id, -32601, "Não suportado pelo Doable").await,
+                    _ => responder.respond_error(id, -32601, "Não suportado pelo OpenDoo").await,
                 };
             }
         });
@@ -379,7 +460,7 @@ async fn handshake(server: &Server) -> Result<(Value, Vec<Value>), String> {
     let init = server
         .request(
             "initialize",
-            json!({ "protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": { "name": "doable", "version": env!("CARGO_PKG_VERSION") } }),
+            json!({ "protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": { "name": "opendoo", "version": env!("CARGO_PKG_VERSION") } }),
             Duration::from_secs(240),
         )
         .await?;
@@ -447,7 +528,11 @@ pub async fn mcp_start(app: AppHandle, hub: State<'_, McpHub>, spec: McpSpec) ->
 
 #[tauri::command]
 pub async fn mcp_call(hub: State<'_, McpHub>, id: String, name: String, arguments: Value) -> Result<Value, String> {
-    let server = hub.servers.lock().await.get(&id).map(|running| running.server.clone()).ok_or("Esta ferramenta não está aberta.")?;
+    let server = hub.servers.lock().await.get(&id).map(|running| running.server.clone()).ok_or(tr!(
+        "This tool isn't open.",
+        "Esta ferramenta não está aberta.",
+        "Esta herramienta no está abierta."
+    ))?;
     let arguments = if arguments.is_object() { arguments } else { json!({}) };
     let result = server.request("tools/call", json!({ "name": name, "arguments": arguments }), Duration::from_secs(300)).await?;
     Ok(redact_tool_error(result))
@@ -506,7 +591,7 @@ rl.on("line", line => {
         if installed_node().await.is_none() {
             return;
         }
-        let script = std::env::temp_dir().join(format!("doable-fake-mcp-{}.js", std::process::id()));
+        let script = std::env::temp_dir().join(format!("opendoo-fake-mcp-{}.js", std::process::id()));
         std::fs::write(&script, FAKE_MCP).unwrap();
         let mut cmd = Command::new("node");
         cmd.arg(&script).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -521,7 +606,7 @@ rl.on("line", line => {
 
         let died = call("morrer", json!({})).await.unwrap_err();
         // A causa, não a pilha que o Node imprime depois dela.
-        assert!(died.starts_with("A ferramenta fechou") && died.contains("Error: falhou de propósito"), "{died}");
+        assert!(died.starts_with("The tool closed") && died.contains("Error: falhou de propósito"), "{died}");
         assert!(!died.contains("node:internal"), "{died}");
         assert!(!server.alive());
         let _ = std::fs::remove_file(script);
@@ -570,7 +655,7 @@ rl.on("line", line => {
         }
         let (exe, args) = builtin_command("net", &["--read-only".into()]).unwrap();
         assert!(exe.is_file());
-        assert_eq!(args, ["--mcp", "net", "--read-only"]);
+        assert_eq!(args, ["--mcp", "net", "--read-only", "--lang", "en"]);
     }
 
     #[test]
@@ -606,7 +691,7 @@ rl.on("line", line => {
     #[test]
     fn tool_errors_are_redacted() {
         let failed = json!({ "isError": true, "content": [{ "type": "text", "text": "401: token=abc123 inválido" }] });
-        assert_eq!(redact_tool_error(failed)["content"][0]["text"], "401: token=[oculto] inválido");
+        assert_eq!(redact_tool_error(failed)["content"][0]["text"], "401: token=[hidden] inválido");
         let ok = json!({ "content": [{ "type": "text", "text": "token=abc123" }] });
         assert_eq!(redact_tool_error(ok.clone()), ok);
     }
@@ -630,9 +715,9 @@ rl.on("line", line => {
         assert_eq!(node_major("22.23.4"), None);
         assert!(node_problem(Some("v24.0.0"), 24).is_none() && node_problem(Some("v26.1.0"), 24).is_none());
         let old = node_problem(Some("v22.23.4"), 24).expect("Node antigo");
-        assert!(old.contains("versão 24 ou mais nova") && old.contains("tem o Node.js 22.23.4") && old.contains("https://nodejs.org"), "{old}");
+        assert!(old.contains("version 24 or newer") && old.contains("has Node.js 22.23.4") && old.contains("https://nodejs.org"), "{old}");
         let missing = node_problem(None, 18).expect("sem Node");
-        assert!(missing.contains("não está instalado") && missing.contains("https://nodejs.org"), "{missing}");
+        assert!(missing.contains("isn't installed") && missing.contains("https://nodejs.org"), "{missing}");
         assert!(!old.contains("MCP") && !missing.contains("MCP"));
         // Resposta que não dá para ler não barra ninguém: o npx tenta.
         assert!(node_problem(Some("esquisito"), 24).is_none());

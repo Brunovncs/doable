@@ -1,4 +1,4 @@
-//! Lembretes: um arquivo .ics (o formato que todo app de calendário importa) salvo em Documentos\Doable\Lembretes
+//! Lembretes: um arquivo .ics (o formato que todo app de calendário importa) salvo em Documentos\OpenDoo\Lembretes
 //! e aberto no app de calendário padrão, onde a pessoa confirma.
 
 use std::{
@@ -87,7 +87,7 @@ pub fn ics(r: &Reminder, uid: &str, now: SystemTime) -> String {
     let mut lines = vec![
         "BEGIN:VCALENDAR".to_owned(),
         "VERSION:2.0".into(),
-        "PRODID:-//Doable//Lembretes//PT-BR".into(),
+        "PRODID:-//OpenDoo//Lembretes//PT-BR".into(),
         "CALSCALE:GREGORIAN".into(),
         "METHOD:PUBLISH".into(),
         "BEGIN:VEVENT".into(),
@@ -178,67 +178,117 @@ fn open(path: &std::path::Path) -> Result<String, String> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        let app = ics_app().ok_or("nenhum app de calendário está configurado para abrir arquivos .ics neste computador")?;
-        std::process::Command::new(super::windows_exe("explorer.exe"))
-            .arg(path)
-            .creation_flags(crate::process::NO_WINDOW)
-            .spawn()
-            .map_err(|e| format!("o Windows não abriu o arquivo: {e}"))?;
+        let app = ics_app().ok_or(tr!(
+            "no calendar app is set up to open .ics files on this computer",
+            "nenhum app de calendário está configurado para abrir arquivos .ics neste computador",
+            "ninguna app de calendario está configurada para abrir archivos .ics en esta computadora"
+        ))?;
+        std::process::Command::new(super::windows_exe("explorer.exe")).arg(path).creation_flags(crate::process::NO_WINDOW).spawn().map_err(|e| {
+            tr!(format!("Windows didn't open the file: {e}"), format!("o Windows não abriu o arquivo: {e}"), format!("Windows no abrió el archivo: {e}"))
+        })?;
         Ok(app)
     }
     #[cfg(not(windows))]
     {
         let _ = path;
-        Err("disponível só no Windows nesta versão".into())
+        Err(tr!("only available on Windows in this version", "disponível só no Windows nesta versão", "disponible solo en Windows en esta versión").into())
     }
 }
 
 pub fn reminder(args: &Value) -> Result<Value, String> {
     let title = arg_str(args, "titulo")?;
     if title.chars().count() > 200 {
-        return Err("O título passou de 200 caracteres.".into());
+        return Err(tr!("The title is longer than 200 characters.", "O título passou de 200 caracteres.", "El título supera los 200 caracteres.").into());
     }
-    let date = parse_date(arg_str(args, "data")?).ok_or("A data precisa estar no formato AAAA-MM-DD e existir no calendário (ex.: 2026-12-10).")?;
+    let date = parse_date(arg_str(args, "data")?).ok_or(tr!(
+        "The date must be in the YYYY-MM-DD format and exist on the calendar (e.g. 2026-12-10).",
+        "A data precisa estar no formato AAAA-MM-DD e existir no calendário (ex.: 2026-12-10).",
+        "La fecha debe estar en el formato AAAA-MM-DD y existir en el calendario (ej.: 2026-12-10)."
+    ))?;
     let time = match args["hora"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
-        Some(t) => Some(parse_time(t).ok_or("A hora precisa estar no formato HH:MM (ex.: 09:30).")?),
+        Some(t) => Some(parse_time(t).ok_or(tr!(
+            "The time must be in the HH:MM format (e.g. 09:30).",
+            "A hora precisa estar no formato HH:MM (ex.: 09:30).",
+            "La hora debe estar en el formato HH:MM (ej.: 09:30)."
+        ))?),
         None => None,
     };
     let repeat = match args["repetir"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
         Some(r @ ("semanal" | "mensal" | "anual")) => Some(r),
-        Some(other) => return Err(format!("\"repetir\" aceita semanal, mensal ou anual, não \"{other}\".")),
+        Some(other) => {
+            return Err(tr!(
+                format!("\"repetir\" accepts semanal, mensal or anual, not \"{other}\"."),
+                format!("\"repetir\" aceita semanal, mensal ou anual, não \"{other}\"."),
+                format!("\"repetir\" acepta semanal, mensal o anual, no \"{other}\".")
+            ));
+        }
         None => None,
     };
     let notice_days = match &args["aviso_dias"] {
         Value::Null => None,
-        v => Some(v.as_u64().filter(|d| *d <= 365).ok_or("\"aviso_dias\" é um número de 0 a 365.")? as u32),
+        v => Some(v.as_u64().filter(|d| *d <= 365).ok_or(tr!(
+            "\"aviso_dias\" is a number from 0 to 365.",
+            "\"aviso_dias\" é um número de 0 a 365.",
+            "\"aviso_dias\" es un número de 0 a 365."
+        ))? as u32),
     };
     let description = args["descricao"].as_str().map(str::trim).filter(|s| !s.is_empty());
     if description.is_some_and(|d| d.chars().count() > 2000) {
-        return Err("A descrição passou de 2000 caracteres.".into());
+        return Err(tr!(
+            "The description is longer than 2000 characters.",
+            "A descrição passou de 2000 caracteres.",
+            "La descripción supera los 2000 caracteres."
+        )
+        .into());
     }
     let reminder = Reminder { title, date, time, repeat, notice_days, description };
 
-    let folder: PathBuf = user_folder("Documents").join("Doable").join("Lembretes");
-    std::fs::create_dir_all(&folder).map_err(|e| format!("Não consegui criar {}: {e}", tidy(&folder)))?;
+    let folder: PathBuf = user_folder("Documents").join("OpenDoo").join("Lembretes");
+    std::fs::create_dir_all(&folder).map_err(|e| {
+        let folder = tidy(&folder);
+        tr!(format!("Couldn't create {folder}: {e}"), format!("Não consegui criar {folder}: {e}"), format!("No pude crear {folder}: {e}"))
+    })?;
     let base = slug(date, title);
     let path = std::iter::once(folder.join(format!("{base}.ics")))
         .chain((2..1000).map(|n| folder.join(format!("{base}-{n}.ics"))))
         .find(|p| !p.exists())
-        .ok_or("Já existem lembretes demais com este nome.")?;
+        .ok_or(tr!(
+            "There are already too many reminders with this name.",
+            "Já existem lembretes demais com este nome.",
+            "Ya hay demasiados recordatorios con este nombre."
+        ))?;
     let now = SystemTime::now();
-    let uid = format!("{}-{}@doable", now.duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0), std::process::id());
-    std::fs::write(&path, ics(&reminder, &uid, now)).map_err(|e| format!("Não consegui salvar o lembrete: {e}"))?;
+    let uid = format!("{}-{}@opendoo", now.duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0), std::process::id());
+    std::fs::write(&path, ics(&reminder, &uid, now)).map_err(|e| {
+        tr!(format!("Couldn't save the reminder: {e}"), format!("Não consegui salvar o lembrete: {e}"), format!("No pude guardar el recordatorio: {e}"))
+    })?;
     let opened = if args["abrir"].as_bool().unwrap_or(true) { Some(open(&path)) } else { None };
 
     let (y, m, d) = date;
     let when = match time {
-        Some((h, min)) => format!("{d:02}/{m:02}/{y} às {h:02}:{min:02}"),
-        None => format!("{d:02}/{m:02}/{y} (o dia todo)"),
+        Some((h, min)) => tr!(
+            format!("{y}-{m:02}-{d:02} at {h:02}:{min:02}"),
+            format!("{d:02}/{m:02}/{y} às {h:02}:{min:02}"),
+            format!("{d:02}/{m:02}/{y} a las {h:02}:{min:02}")
+        ),
+        None => tr!(format!("{y}-{m:02}-{d:02} (all day)"), format!("{d:02}/{m:02}/{y} (o dia todo)"), format!("{d:02}/{m:02}/{y} (todo el día)")),
     };
-    let saved = "O arquivo .ics foi salvo; abra-o para importar no seu calendário (Outlook, Google Agenda, Calendário do Windows).";
+    let saved = tr!(
+        "The .ics file was saved; open it to import it into your calendar (Outlook, Google Calendar, Windows Calendar).",
+        "O arquivo .ics foi salvo; abra-o para importar no seu calendário (Outlook, Google Agenda, Calendário do Windows).",
+        "El archivo .ics se guardó; ábrelo para importarlo en tu calendario (Outlook, Google Calendar, Calendario de Windows)."
+    );
     let note = match &opened {
-        Some(Ok(app)) => format!("Pedi ao Windows para abrir o lembrete no {app}. Para ficar salvo, é preciso confirmar por lá."),
-        Some(Err(why)) => format!("Não abri no calendário: {why}. {saved}"),
+        Some(Ok(app)) => tr!(
+            format!("I asked Windows to open the reminder in {app}. To keep it, you need to confirm it there."),
+            format!("Pedi ao Windows para abrir o lembrete no {app}. Para ficar salvo, é preciso confirmar por lá."),
+            format!("Le pedí a Windows que abriera el recordatorio en {app}. Para que quede guardado, tienes que confirmarlo allí.")
+        ),
+        Some(Err(why)) => tr!(
+            format!("I didn't open it in the calendar: {why}. {saved}"),
+            format!("Não abri no calendário: {why}. {saved}"),
+            format!("No lo abrí en el calendario: {why}. {saved}")
+        ),
         None => saved.to_owned(),
     };
     Ok(json!({
@@ -278,12 +328,12 @@ mod tests {
             description: Some("Linha 1\nLinha 2"),
         };
         let now = UNIX_EPOCH + std::time::Duration::from_secs(1_796_428_800 + 3_723);
-        let text = ics(&r, "abc@doable", now);
+        let text = ics(&r, "abc@opendoo", now);
         assert!(text.ends_with("END:VCALENDAR\r\n"));
         assert!(!text.replace("\r\n", "").contains('\n'), "só CRLF");
         for line in [
             "BEGIN:VCALENDAR",
-            "UID:abc@doable",
+            "UID:abc@opendoo",
             "DTSTART:20261210T090500",
             "DURATION:PT30M",
             "SUMMARY:Pagar boleto\\, luz",

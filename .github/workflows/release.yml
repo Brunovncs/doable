@@ -10,7 +10,7 @@ name: Release
 #   RELEASES_TOKEN (opcional)  token com acesso ao repositório de releases
 # Variáveis:
 #   RELEASES_REPO (opcional)  repositório onde o release é publicado. As instalações existentes procuram atualização em
-#                             Brunovncs/doable-releases (plugins.updater.endpoints no tauri.conf.json), então os
+#                             Brunovncs/opendoo-releases (plugins.updater.endpoints no tauri.conf.json), então os
 #                             releases continuam lá. Sem ela, publica neste repositório.
 #   RELEASE_DRAFT (opcional)  "true" cria o release como rascunho, para conferir antes de publicar à mão.
 
@@ -102,9 +102,9 @@ jobs:
         run: |
           node scripts/version.mjs notes "$GITHUB_REF_NAME" > notes.md
           {
-            echo "body<<DOABLE_NOTES"
+            echo "body<<OPENDOO_NOTES"
             cat notes.md
-            echo "DOABLE_NOTES"
+            echo "OPENDOO_NOTES"
           } >> "$GITHUB_OUTPUT"
       # Risco que sobra: aqui o Cargo ainda compila as dependências Rust, e os build scripts (build.rs) e as macros
       # procedurais delas rodam com a chave no ambiente. O --locked prende as versões do Cargo.lock revisado e o
@@ -118,7 +118,7 @@ jobs:
           args: --config ${{ env.TAURI_EXTRA_CONFIG }} -- --locked
           # Sem tag (execução manual) o action só compila; com tag, cria o release com o instalador.
           tagName: ${{ github.event_name == 'push' && github.ref_name || '' }}
-          releaseName: Doable ${{ github.ref_name }}
+          releaseName: OpenDoo ${{ github.ref_name }}
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: ${{ env.DRAFT == 'true' }}
           prerelease: ${{ env.PRERELEASE == 'true' }}

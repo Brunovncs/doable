@@ -1,9 +1,11 @@
 //! Esconde chaves e tokens no texto que os CLIs e MCPs imprimem antes de ele chegar à tela. A pessoa pode copiar um erro
 //! para uma issue pública; o que parece segredo sai como `[oculto]`.
 
-const HIDDEN: &str = "[oculto]";
+fn hidden() -> &'static str {
+    tr!("[hidden]", "[oculto]", "[oculto]")
+}
 
-/// Começos de chave dos provedores que o Doable conecta (e dos que um MCP pode receber no ambiente).
+/// Começos de chave dos provedores que o OpenDoo conecta (e dos que um MCP pode receber no ambiente).
 const KEY_PREFIXES: &[&str] = &["sk-", "ghp_", "gho_", "ghu_", "ghs_", "github_pat_", "AIza", "xai-", "glpat-", "hf_", "ya29."];
 
 /// Campos cujo valor é segredo, soltos (`token=xyz`, `token:xyz`) ou numa URL (`?api_key=xyz&...`).
@@ -59,7 +61,7 @@ pub fn redact(text: &str) -> String {
         match state {
             State::Hide if SCHEMES.contains(&lower.as_str()) => out.push_str(piece),
             State::Hide => {
-                out.push_str(if lower == "null" { piece } else { HIDDEN });
+                out.push_str(if lower == "null" { piece } else { hidden() });
                 state = State::Plain;
             }
             State::Named if piece == ":" || piece == "=" => {
@@ -67,7 +69,7 @@ pub fn redact(text: &str) -> String {
                 state = State::Hide;
             }
             State::Scheme if looks_like_token(piece) => {
-                out.push_str(HIDDEN);
+                out.push_str(hidden());
                 state = State::Plain;
             }
             _ => {
@@ -82,7 +84,7 @@ pub fn redact(text: &str) -> String {
                     out.push_str(piece);
                     state = State::Scheme;
                 } else if is_secret_word(piece) {
-                    out.push_str(HIDDEN);
+                    out.push_str(hidden());
                 } else {
                     out.push_str(&hide_fields(piece));
                 }
@@ -116,13 +118,13 @@ fn hide_fields(word: &str) -> String {
                 let value_end = word[value_start..].find('&').map_or(word.len(), |i| value_start + i);
                 out.push_str(&word[at..value_start]);
                 if value_end > value_start {
-                    out.push_str(HIDDEN);
+                    out.push_str(hidden());
                 }
                 at = value_end;
             }
             (None, Some(name)) => {
                 out.push_str(&word[..name.len() + 1]);
-                out.push_str(HIDDEN);
+                out.push_str(hidden());
                 at = word.len();
             }
             (None, None) => {
@@ -179,27 +181,27 @@ mod tests {
 
     #[test]
     fn hides_provider_keys() {
-        assert_eq!(redact("invalid key sk-or-v1-0123456789abcdef0123"), "invalid key [oculto]");
-        assert_eq!(redact("\"key\":\"sk-ant-api03-abcdefghijklmnop\""), "\"key\":\"[oculto]\"");
-        assert_eq!(redact("GITHUB_TOKEN ghp_0123456789abcdefABCDEF"), "GITHUB_TOKEN [oculto]");
+        assert_eq!(redact("invalid key sk-or-v1-0123456789abcdef0123"), "invalid key [hidden]");
+        assert_eq!(redact("\"key\":\"sk-ant-api03-abcdefghijklmnop\""), "\"key\":\"[hidden]\"");
+        assert_eq!(redact("GITHUB_TOKEN ghp_0123456789abcdefABCDEF"), "GITHUB_TOKEN [hidden]");
     }
 
     #[test]
     fn hides_values_after_labels() {
-        assert_eq!(redact("Authorization: Bearer abc.def-123"), "Authorization: Bearer [oculto]");
-        assert_eq!(redact("authorization: token abc123"), "authorization: token [oculto]");
-        assert_eq!(redact("GET /x?a=1&api_key=12345&b=2 failed"), "GET /x?a=1&api_key=[oculto]&b=2 failed");
-        assert_eq!(redact("token=12345 failed"), "token=[oculto] failed");
-        assert_eq!(redact("token:12345 failed"), "token:[oculto] failed");
-        assert_eq!(redact("password: hunter2 wrong"), "password: [oculto] wrong");
+        assert_eq!(redact("Authorization: Bearer abc.def-123"), "Authorization: Bearer [hidden]");
+        assert_eq!(redact("authorization: token abc123"), "authorization: token [hidden]");
+        assert_eq!(redact("GET /x?a=1&api_key=12345&b=2 failed"), "GET /x?a=1&api_key=[hidden]&b=2 failed");
+        assert_eq!(redact("token=12345 failed"), "token=[hidden] failed");
+        assert_eq!(redact("token:12345 failed"), "token:[hidden] failed");
+        assert_eq!(redact("password: hunter2 wrong"), "password: [hidden] wrong");
         assert_eq!(redact("monkey=1 ?key="), "monkey=1 ?key=");
     }
 
     #[test]
     fn hides_json_fields() {
-        assert_eq!(redact(r#"{"token": "abc123", "user": "ana"}"#), r#"{"token": "[oculto]", "user": "ana"}"#);
-        assert_eq!(redact(r#"{"access_token":"abc","n":1}"#), r#"{"access_token":"[oculto]","n":1}"#);
-        assert_eq!(redact(r#"{ "Authorization" : "Bearer xyz" }"#), r#"{ "Authorization" : "Bearer [oculto]" }"#);
+        assert_eq!(redact(r#"{"token": "abc123", "user": "ana"}"#), r#"{"token": "[hidden]", "user": "ana"}"#);
+        assert_eq!(redact(r#"{"access_token":"abc","n":1}"#), r#"{"access_token":"[hidden]","n":1}"#);
+        assert_eq!(redact(r#"{ "Authorization" : "Bearer xyz" }"#), r#"{ "Authorization" : "Bearer [hidden]" }"#);
         assert_eq!(redact(r#"{"password": null}"#), r#"{"password": null}"#);
         // Só o nome, sem `:` depois, não esconde nada.
         assert_eq!(redact("the token expired, sign in again"), "the token expired, sign in again");
@@ -210,13 +212,13 @@ mod tests {
     fn bearer_only_in_credentials() {
         assert_eq!(redact("the bearer of bad news"), "the bearer of bad news");
         assert_eq!(redact("Bearer authentication failed"), "Bearer authentication failed");
-        assert_eq!(redact("sent Bearer a1b2c3d4e5f6g7h8i9j0 upstream"), "sent Bearer [oculto] upstream");
+        assert_eq!(redact("sent Bearer a1b2c3d4e5f6g7h8i9j0 upstream"), "sent Bearer [hidden] upstream");
     }
 
     #[test]
     fn hides_jwts() {
         let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl";
-        assert_eq!(redact(&format!("session {jwt} expired")), "session [oculto] expired");
+        assert_eq!(redact(&format!("session {jwt} expired")), "session [hidden] expired");
     }
 
     #[test]

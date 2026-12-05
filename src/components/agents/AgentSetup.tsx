@@ -9,11 +9,159 @@ import { TextShimmer } from "@/components/arc/text-shimmer/text-shimmer";
 import { openLink, type AgentStatus, type InstallEvent } from "@/agent/bridge";
 import { useAgentScan, useAgentStatus, type InstallState, type SignInState } from "@/agent/useAgents";
 import { agentById, agents, suggestedModel, type AgentId, type AgentInfo } from "@/data/agents";
+import { texts } from "@/i18n";
 import { useDispatch, useStoreSelector } from "@/state/context";
 import { CopyButton } from "../CopyButton";
 import { TechDetails } from "../TechDetails";
 import { AgentLogo } from "./AgentLogo";
 import styles from "./AgentSetup.module.css";
+
+const t = texts({
+  en: {
+    question: "Which AI do you already use?",
+    noneYet: "I don't have one",
+    moreOptions: "More options",
+    scanFailed: "I couldn't check what's already on the computer",
+    via: (program: string) => `via ${program}`,
+    inUse: "In use",
+    freeTitle: "You can start for free",
+    freeText: "Sign in with your Google account. The free plan has a weekly usage limit, and Google may use your conversations to improve its products.",
+    connectionReady: "Connection ready",
+    prepareConnection: "Set up the connection",
+    checking: "Checking…",
+    accountConnected: "Account connected",
+    signIn: "Sign in",
+    use: "Use",
+    model: "Model",
+    chooseModel: "Choose a model",
+    continue: "Continue",
+    activate: (name: string) => `Use ${name}`,
+    trust: "Each action connects only the tools it needs, and changes to your computer wait for your OK.",
+    openCodeAccount: "OpenCode uses the account you set up in it: its paid plan or a provider's key. Its free models only work inside OpenCode itself.",
+    setUpAccount: "To set up the account:",
+    switchToApi: "Switch to an API account",
+    finishSignIn: "Finish signing in in your browser…",
+    openAgain: "Open again",
+    cancel: "Cancel",
+    signInFailed: "Sign-in didn't finish",
+    alreadySignedIn: "I've signed in",
+    signInNote: "Sign-in opens in your browser. OpenDoo doesn't see your password.",
+    setupFailed: "Setup didn't finish",
+    tryAgain: "Try again",
+    prepare: "Set up",
+    downloads: (program: string, by: string, account: boolean) => `Downloads ${program}, the official program ${by}${account ? ", to use your account" : ""}.`,
+    installYourself: "Install it yourself",
+    copyCommand: "Copy command",
+    installPage: "Install page",
+    alreadyInstalled: "I've installed it",
+    preparing: (name: string) => `Setting up the connection to ${name}…`,
+    installedByDoable: "installed by OpenDoo",
+    installedByYou: "installed by you",
+    failed: "That didn't work",
+    latest: "It's already the latest version.",
+    update: "Update",
+    removeProgram: (program: string) => `Remove ${program}`,
+    keep: "Keep",
+    remove: "Remove",
+    apiPlan: "API account, billed by usage",
+  },
+  "pt-BR": {
+    question: "Qual IA você já usa?",
+    noneYet: "Não tenho nenhuma",
+    moreOptions: "Mais opções",
+    scanFailed: "Não consegui conferir o que já está no computador",
+    via: (program: string) => `via ${program}`,
+    inUse: "Em uso",
+    freeTitle: "Dá para começar de graça",
+    freeText: "Entre com a sua conta Google. O plano grátis tem um limite de uso por semana, e o Google pode usar as conversas para melhorar os produtos dele.",
+    connectionReady: "Conexão preparada",
+    prepareConnection: "Preparar a conexão",
+    checking: "Conferindo…",
+    accountConnected: "Conta conectada",
+    signIn: "Entrar",
+    use: "Usar",
+    model: "Modelo",
+    chooseModel: "Escolha um modelo",
+    continue: "Continuar",
+    activate: (name: string) => `Usar o ${name}`,
+    trust: "Cada ação conecta só as ferramentas de que precisa, e mudanças no seu computador esperam a sua confirmação.",
+    openCodeAccount: "O OpenCode usa a conta que você configurar nele: o plano pago dele ou a chave de um provedor. Os modelos grátis dele só valem dentro do próprio OpenCode.",
+    setUpAccount: "Para configurar a conta:",
+    switchToApi: "Trocar para uma conta da API",
+    finishSignIn: "Termine o login no navegador…",
+    openAgain: "Abrir de novo",
+    cancel: "Cancelar",
+    signInFailed: "O login não terminou",
+    alreadySignedIn: "Já entrei",
+    signInNote: "O login abre no navegador. O OpenDoo não vê a sua senha.",
+    setupFailed: "A preparação não terminou",
+    tryAgain: "Tentar de novo",
+    prepare: "Preparar",
+    downloads: (program: string, by: string, account: boolean) => `Baixa o ${program}, o programa oficial ${by}${account ? " para usar a sua conta" : ""}.`,
+    installYourself: "Instalar por conta própria",
+    copyCommand: "Copiar comando",
+    installPage: "Página de instalação",
+    alreadyInstalled: "Já instalei",
+    preparing: (name: string) => `Preparando a conexão com o ${name}…`,
+    installedByDoable: "instalado pelo OpenDoo",
+    installedByYou: "instalado por você",
+    failed: "Não deu certo",
+    latest: "Já é a versão mais nova.",
+    update: "Atualizar",
+    removeProgram: (program: string) => `Remover o ${program}`,
+    keep: "Manter",
+    remove: "Remover",
+    apiPlan: "Conta da API, cobrada por uso",
+  },
+  es: {
+    question: "¿Qué IA ya usas?",
+    noneYet: "No tengo ninguna",
+    moreOptions: "Más opciones",
+    scanFailed: "No pude revisar lo que ya está en la computadora",
+    via: (program: string) => `vía ${program}`,
+    inUse: "En uso",
+    freeTitle: "Puedes empezar gratis",
+    freeText: "Entra con tu cuenta de Google. El plan gratis tiene un límite de uso por semana, y Google puede usar las conversaciones para mejorar sus productos.",
+    connectionReady: "Conexión preparada",
+    prepareConnection: "Preparar la conexión",
+    checking: "Revisando…",
+    accountConnected: "Cuenta conectada",
+    signIn: "Iniciar sesión",
+    use: "Usar",
+    model: "Modelo",
+    chooseModel: "Elige un modelo",
+    continue: "Continuar",
+    activate: (name: string) => `Usar ${name}`,
+    trust: "Cada acción conecta solo las herramientas que necesita, y los cambios en tu computadora esperan tu confirmación.",
+    openCodeAccount: "OpenCode usa la cuenta que configures en él: su plan de pago o la clave de un proveedor. Sus modelos gratis solo sirven dentro del propio OpenCode.",
+    setUpAccount: "Para configurar la cuenta:",
+    switchToApi: "Cambiar a una cuenta de la API",
+    finishSignIn: "Termina de iniciar sesión en el navegador…",
+    openAgain: "Abrir de nuevo",
+    cancel: "Cancelar",
+    signInFailed: "El inicio de sesión no terminó",
+    alreadySignedIn: "Ya inicié sesión",
+    signInNote: "El inicio de sesión se abre en el navegador. OpenDoo no ve tu contraseña.",
+    setupFailed: "La preparación no terminó",
+    tryAgain: "Intentar de nuevo",
+    prepare: "Preparar",
+    downloads: (program: string, by: string, account: boolean) => `Descarga ${program}, el programa oficial ${by}${account ? " para usar tu cuenta" : ""}.`,
+    installYourself: "Instalarlo por tu cuenta",
+    copyCommand: "Copiar comando",
+    installPage: "Página de instalación",
+    alreadyInstalled: "Ya lo instalé",
+    preparing: (name: string) => `Preparando la conexión con ${name}…`,
+    installedByDoable: "instalado por OpenDoo",
+    installedByYou: "instalado por ti",
+    failed: "No funcionó",
+    latest: "Ya es la versión más reciente.",
+    update: "Actualizar",
+    removeProgram: (program: string) => `Quitar ${program}`,
+    keep: "Conservar",
+    remove: "Quitar",
+    apiPlan: "Cuenta de la API, con cobro por uso",
+  },
+});
 
 /** Outro jeito de rodar as ações (IA local, OpenRouter, chave de API), mostrado em "Mais opções" por quem usa. */
 export interface OtherOption {
@@ -81,10 +229,11 @@ export function AgentSetup({ onDone, others = [], renderOther }: { onDone?: () =
     />
   );
 
+  const s = t();
   return (
     <div className={styles.setup}>
-      <h2 className={styles.question}>Qual IA você já usa?</h2>
-      <div className={styles.featured} role="radiogroup" aria-label="Qual IA você já usa?" onKeyDown={radioKeys}>
+      <h2 className={styles.question}>{s.question}</h2>
+      <div className={styles.featured} role="radiogroup" aria-label={s.question} onKeyDown={radioKeys}>
         {featured.map((a, i) => card(a, i, true))}
       </div>
 
@@ -98,16 +247,16 @@ export function AgentSetup({ onDone, others = [], renderOther }: { onDone?: () =
             setFree(true);
           }}
         >
-          Não tenho nenhuma
+          {s.noneYet}
         </Button>
         <button type="button" className={styles.moreToggle} aria-expanded={showMore} onClick={() => setShowMore(v => !v)}>
-          Mais opções
+          {s.moreOptions}
           <ChevronDown size={16} strokeWidth={1.75} className={styles.chevron} data-open={showMore} aria-hidden="true" />
         </button>
       </div>
 
       {showMore && (
-        <div className={styles.more} role="radiogroup" aria-label="Mais opções" onKeyDown={radioKeys}>
+        <div className={styles.more} role="radiogroup" aria-label={s.moreOptions} onKeyDown={radioKeys}>
           {more.map((a, i) => card(a, i))}
           {others.map((o, i) => (
             <OptionCard key={o.id} index={more.length + i} tabStop={tabStop(moreIds, o.id)} selected={selected === o.id} name={o.name} detail={o.summary} logo={<span className={styles.otherIcon}>{o.icon}</span>} onSelect={() => pick(o.id)} />
@@ -116,7 +265,7 @@ export function AgentSetup({ onDone, others = [], renderOther }: { onDone?: () =
       )}
 
       {error && (
-        <Alert tone="danger" title="Não consegui conferir o que já está no computador">
+        <Alert tone="danger" title={s.scanFailed}>
           {error}
         </Alert>
       )}
@@ -170,7 +319,7 @@ function OptionCard({
       <span className={styles.cardText}>
         <span className={styles.cardName}>{name}</span>
         <span className={styles.cardDetail}>{detail}</span>
-        {via && <span className={styles.via}>via {via}</span>}
+        {via && <span className={styles.via}>{t().via(via)}</span>}
       </span>
       {badge && (
         <span className={styles.pill}>
@@ -212,7 +361,7 @@ function AgentCard({
       detail={agent.plan}
       via={agent.program === agent.name ? undefined : agent.program}
       tint={agent.tint}
-      badge={inUse ? "Em uso" : undefined}
+      badge={inUse ? t().inUse : undefined}
       logo={<AgentLogo agent={agent} live={inUse || (selected && installed)} />}
       onSelect={() => onSelect(agent.id)}
     />
@@ -276,19 +425,20 @@ function AgentConnect({ agent, free, onDone }: { agent: AgentInfo; free: boolean
   const step2: StepState = !installed ? "todo" : signedIn ? "done" : "current";
   const step3: StepState = ready ? (active ? "done" : "current") : "todo";
 
+  const s = t();
   return (
     <section className={styles.panel} style={{ "--tint": agent.tint } as CSSProperties} aria-label={agent.name}>
       <header className={styles.panelHead}>
         <AgentLogo agent={agent} size={56} live={ready} busy={checking || signIn.phase === "waiting" || installing} />
         <div className={styles.panelText}>
           <h3 className={styles.panelTitle}>{agent.name}</h3>
-          <p className={styles.panelPlan}>{agent.program === agent.name ? agent.plan : `${agent.plan} · via ${agent.program}`}</p>
+          <p className={styles.panelPlan}>{agent.program === agent.name ? agent.plan : `${agent.plan} · ${s.via(agent.program)}`}</p>
         </div>
       </header>
 
       {free && (
-        <Alert tone="info" title="Dá para começar de graça">
-          Entre com a sua conta Google. O plano grátis tem um limite de uso por semana, e o Google pode usar as conversas para melhorar os produtos dele.
+        <Alert tone="info" title={s.freeTitle}>
+          {s.freeText}
         </Alert>
       )}
 
@@ -299,11 +449,11 @@ function AgentConnect({ agent, free, onDone }: { agent: AgentInfo; free: boolean
       )}
 
       <ol className={styles.steps}>
-        <Step n={1} state={step1} title={installed ? "Conexão preparada" : "Preparar a conexão"}>
+        <Step n={1} state={step1} title={installed ? s.connectionReady : s.prepareConnection}>
           {installing ? (
             <InstallProgress agent={agent} install={install} onCancel={cancelInstall} />
           ) : !status && checking ? (
-            <TextShimmer className={styles.muted}>Conferindo…</TextShimmer>
+            <TextShimmer className={styles.muted}>{s.checking}</TextShimmer>
           ) : installed ? (
             <Installed agent={agent} version={status?.version ?? null} managed={status?.managed ?? false} install={install} onUpdate={() => void startInstall()} onRemove={() => void uninstall()} />
           ) : (
@@ -311,18 +461,18 @@ function AgentConnect({ agent, free, onDone }: { agent: AgentInfo; free: boolean
           )}
         </Step>
 
-        <Step n={2} state={step2} title={signedIn ? "Conta conectada" : "Entrar"}>
+        <Step n={2} state={step2} title={signedIn ? s.accountConnected : s.signIn}>
           {installed && <SignIn agent={agent} status={status} signedIn={signedIn} checking={checking} signIn={signIn} onSignIn={api => void startSignIn(api)} onCancel={cancelSignIn} onRefresh={() => void refresh()} />}
         </Step>
 
-        <Step n={3} state={step3} title="Usar">
+        <Step n={3} state={step3} title={s.use}>
           {ready && (
             <div className={styles.install}>
               {status && status.models.length > 0 && (
                 <Select
                   className={styles.model}
-                  label="Modelo"
-                  placeholder="Escolha um modelo"
+                  label={s.model}
+                  placeholder={s.chooseModel}
                   value={chosenModel ?? ""}
                   onValueChange={model => dispatch({ type: "setAgentModel", agent: agent.id, model })}
                   options={status.models.map(m => ({ value: m.id, label: m.name }))}
@@ -330,16 +480,16 @@ function AgentConnect({ agent, free, onDone }: { agent: AgentInfo; free: boolean
               )}
               {active && onDone ? (
                 <div className={styles.actions}>
-                  <Button onClick={onDone}>Continuar</Button>
+                  <Button onClick={onDone}>{s.continue}</Button>
                 </div>
               ) : active ? (
                 <p className={styles.activeNote}>
                   <Check size={16} strokeWidth={2} aria-hidden="true" />
-                  Em uso
+                  {s.inUse}
                 </p>
               ) : (
                 <div className={styles.actions}>
-                  <Button onClick={use}>Usar o {agent.name}</Button>
+                  <Button onClick={use}>{s.activate(agent.name)}</Button>
                 </div>
               )}
             </div>
@@ -349,7 +499,7 @@ function AgentConnect({ agent, free, onDone }: { agent: AgentInfo; free: boolean
 
       <p className={styles.trust}>
         <ShieldCheck size={16} strokeWidth={1.75} aria-hidden="true" />
-        Cada ação conecta só as ferramentas de que precisa, e mudanças no seu computador esperam a sua confirmação.
+        {s.trust}
       </p>
     </section>
   );
@@ -374,13 +524,14 @@ function SignIn({
   onCancel: () => void;
   onRefresh: () => void;
 }) {
+  const s = t();
   if (agent.signIn === null) {
     return (
       <>
-        <p className={styles.muted}>O OpenCode usa a conta que você configurar nele: o plano pago dele ou a chave de um provedor. Os modelos grátis dele só valem dentro do próprio OpenCode.</p>
+        <p className={styles.muted}>{s.openCodeAccount}</p>
         <TechDetails>
           <p>
-            Para configurar a conta: <code>opencode auth login</code>
+            {s.setUpAccount} <code>opencode auth login</code>
           </p>
         </TechDetails>
       </>
@@ -396,7 +547,7 @@ function SignIn({
         {canSwitch && (
           <div className={styles.actions}>
             <Button variant="ghost" size="sm" onClick={() => onSignIn(true)}>
-              Trocar para uma conta da API
+              {s.switchToApi}
             </Button>
           </div>
         )}
@@ -406,16 +557,16 @@ function SignIn({
   if (signIn.phase === "waiting") {
     return (
       <div className={styles.install}>
-        <TextShimmer className={styles.muted}>Termine o login no navegador…</TextShimmer>
+        <TextShimmer className={styles.muted}>{s.finishSignIn}</TextShimmer>
         <div className={styles.actions}>
           {signIn.url && (
             <Button variant="secondary" size="sm" onClick={() => openLink(signIn.url!)}>
               <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
-              Abrir de novo
+              {s.openAgain}
             </Button>
           )}
           <Button variant="ghost" size="sm" onClick={onCancel}>
-            Cancelar
+            {s.cancel}
           </Button>
         </div>
       </div>
@@ -425,7 +576,7 @@ function SignIn({
     <div className={styles.install}>
       {status?.signedIn === null && status.detail && <p className={styles.muted}>{status.detail}</p>}
       {signIn.phase === "failed" && (
-        <Alert tone="danger" title="O login não terminou">
+        <Alert tone="danger" title={s.signInFailed}>
           {signIn.error}
         </Alert>
       )}
@@ -441,48 +592,47 @@ function SignIn({
         )}
         <Button variant="ghost" size="sm" loading={checking} onClick={onRefresh}>
           <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
-          Já entrei
+          {s.alreadySignedIn}
         </Button>
       </div>
-      <p className={styles.fine}>O login abre no navegador. O Doable não vê a sua senha.</p>
+      <p className={styles.fine}>{s.signInNote}</p>
     </div>
   );
 }
 
-/** Ainda não preparado: o Doable baixa o programa oficial. Instalar por conta própria fica nos detalhes técnicos. */
+/** Ainda não preparado: o OpenDoo baixa o programa oficial. Instalar por conta própria fica nos detalhes técnicos. */
 function InstallChoice({ agent, install, checking, onInstall, onRefresh }: { agent: AgentInfo; install: InstallState; checking: boolean; onInstall: () => void; onRefresh: () => void }) {
   const failed = install.phase === "failed";
+  const s = t();
   return (
     <div className={styles.install}>
       {failed && (
-        <Alert tone="danger" title="A preparação não terminou">
+        <Alert tone="danger" title={s.setupFailed}>
           {install.error}
         </Alert>
       )}
       <div className={styles.actions}>
         <Button onClick={onInstall}>
           <Download size={16} strokeWidth={1.75} aria-hidden="true" />
-          {failed ? "Tentar de novo" : "Preparar"}
+          {failed ? s.tryAgain : s.prepare}
         </Button>
       </div>
-      <p className={styles.fine}>
-        Baixa o {agent.program}, o programa oficial {agent.by}{agent.signIn ? " para usar a sua conta" : ""}.
-      </p>
-      <TechDetails label="Instalar por conta própria">
+      <p className={styles.fine}>{s.downloads(agent.program, agent.by, Boolean(agent.signIn))}</p>
+      <TechDetails label={s.installYourself}>
         {agent.install.command && (
           <div className={styles.command}>
             <code>{agent.install.command}</code>
-            <CopyButton value={agent.install.command} label="Copiar comando" iconOnly variant="ghost" />
+            <CopyButton value={agent.install.command} label={s.copyCommand} iconOnly variant="ghost" />
           </div>
         )}
         <div className={styles.actions}>
           <Button variant="secondary" size="sm" onClick={() => openLink(agent.install.page)}>
             <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
-            Página de instalação
+            {s.installPage}
           </Button>
           <Button variant="ghost" size="sm" loading={checking} onClick={onRefresh}>
             <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
-            Já instalei
+            {s.alreadyInstalled}
           </Button>
         </div>
       </TechDetails>
@@ -510,49 +660,50 @@ function InstallProgress({ agent, install, onCancel }: { agent: AgentInfo; insta
   const value = installProgress(install.phase === "running" ? install.event : null);
   return (
     <div className={styles.install}>
-      <Progress className={styles.progress} value={value} label={`Preparando a conexão com o ${agent.name}…`} />
+      <Progress className={styles.progress} value={value} label={t().preparing(agent.name)} />
       <div className={styles.actions}>
         <Button variant="ghost" size="sm" onClick={onCancel}>
-          Cancelar
+          {t().cancel}
         </Button>
       </div>
     </div>
   );
 }
 
-/** Já preparado. Versão, atualizar e remover a cópia do Doable ficam nos detalhes técnicos; a cópia da pessoa, o Doable não mexe. */
+/** Já preparado. Versão, atualizar e remover a cópia do OpenDoo ficam nos detalhes técnicos; a cópia da pessoa, o OpenDoo não mexe. */
 function Installed({ agent, version, managed, install, onUpdate, onRemove }: { agent: AgentInfo; version: string | null; managed: boolean; install: InstallState; onUpdate: () => void; onRemove: () => void }) {
   const [confirming, setConfirming] = useState(false);
-  const line = [`${agent.program}${version ? ` ${version}` : ""}`, managed ? "instalado pelo Doable" : "instalado por você"].join(" · ");
+  const s = t();
+  const line = [`${agent.program}${version ? ` ${version}` : ""}`, managed ? s.installedByDoable : s.installedByYou].join(" · ");
   return (
     <div className={styles.install}>
       {install.phase === "failed" && (
-        <Alert tone="danger" title="Não deu certo">
+        <Alert tone="danger" title={s.failed}>
           {install.error}
         </Alert>
       )}
       <TechDetails>
         <p>{line}</p>
-        {install.phase === "done" && !install.updated && <p className={styles.fine}>Já é a versão mais nova.</p>}
+        {install.phase === "done" && !install.updated && <p className={styles.fine}>{s.latest}</p>}
         {managed && (
           <div className={styles.actions}>
             <Button variant="ghost" size="sm" onClick={onUpdate}>
               <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
-              Atualizar
+              {s.update}
             </Button>
             {confirming ? (
               <>
                 <Button variant="danger" size="sm" onClick={onRemove}>
-                  Remover o {agent.program}
+                  {s.removeProgram(agent.program)}
                 </Button>
                 <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
-                  Manter
+                  {s.keep}
                 </Button>
               </>
             ) : (
               <Button variant="ghost" size="sm" onClick={() => setConfirming(true)}>
                 <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
-                Remover
+                {s.remove}
               </Button>
             )}
           </div>
@@ -563,6 +714,6 @@ function Installed({ agent, version, managed, install, onUpdate, onRemove }: { a
 }
 
 function planLabel(plan: string): string {
-  const names: Record<string, string> = { pro: "Claude Pro", max: "Claude Max", team: "Claude Team", enterprise: "Claude Enterprise", api: "Conta da API, cobrada por uso" };
+  const names: Record<string, string> = { pro: "Claude Pro", max: "Claude Max", team: "Claude Team", enterprise: "Claude Enterprise", api: t().apiPlan };
   return names[plan] ?? plan;
 }

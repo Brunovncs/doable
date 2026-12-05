@@ -1,7 +1,7 @@
-//! Ferramentas nativas: as que o agente local chama direto (`run`, só as de leitura) e as que o Doable serve como
-//! MCP embutido (`doable --mcp <grupo>`, ver doable_mcp.rs), que também mudam coisas: mandar para a Lixeira, copiar,
+//! Ferramentas nativas: as que o agente local chama direto (`run`, só as de leitura) e as que o OpenDoo serve como
+//! MCP embutido (`opendoo --mcp <grupo>`, ver opendoo_mcp.rs), que também mudam coisas: mandar para a Lixeira, copiar,
 //! limpar a fila da impressora, criar um lembrete. Quem decide se uma mudança pode rodar é quem chama o MCP (a
-//! confirmação do Doable ou a do agente); aqui ficam só as travas que valem sempre, como nunca apagar de vez.
+//! confirmação do OpenDoo ou a do agente); aqui ficam só as travas que valem sempre, como nunca apagar de vez.
 
 mod calendar;
 mod docs;
@@ -99,22 +99,36 @@ fn is_private_config(path: &Path, home: &Path) -> bool {
     private_below(path, home)
 }
 
-const NETWORK_REFUSED: &str = "Por segurança, não abro caminhos de rede (\\\\servidor\\...) nem atalhos que levam a eles: abrir um deles entrega a identidade do Windows a quem controla o servidor.";
+fn network_refused() -> String {
+    tr!(
+        "For safety, I don't open network paths (\\\\server\\...) or shortcuts that lead to them: opening one hands your Windows identity to whoever controls the server.",
+        "Por segurança, não abro caminhos de rede (\\\\servidor\\...) nem atalhos que levam a eles: abrir um deles entrega a identidade do Windows a quem controla o servidor.",
+        "Por seguridad, no abro rutas de red (\\\\servidor\\...) ni accesos directos que lleven a ellas: abrir una entrega la identidad de Windows a quien controla el servidor."
+    )
+    .to_owned()
+}
 
 /// Um caminho que veio do modelo, conferido antes de abrir qualquer coisa: absoluto e sem passar pela rede, nem
 /// por um link que leve a ela. Devolve o caminho de verdade (`canonicalize` abre o arquivo, por isso vem depois).
 fn local_real(raw: &str) -> Result<PathBuf, String> {
     let path = user_path(raw);
     if !path.is_absolute() {
-        return Err(format!("Preciso do caminho completo (como C:\\Users\\... ou ~\\Documents\\...), não \"{raw}\"."));
+        return Err(tr!(
+            format!("I need the full path (like C:\\Users\\... or ~\\Documents\\...), not \"{raw}\"."),
+            format!("Preciso do caminho completo (como C:\\Users\\... ou ~\\Documents\\...), não \"{raw}\"."),
+            format!("Necesito la ruta completa (como C:\\Users\\... o ~\\Documents\\...), no \"{raw}\".")
+        ));
     }
     if is_network(&path) || reaches_network(&path) {
-        return Err(NETWORK_REFUSED.into());
+        return Err(network_refused());
     }
-    let real = canonical(&path).map_err(|_| format!("Não achei {}.", tidy(&path)))?;
+    let real = canonical(&path).map_err(|_| {
+        let shown = tidy(&path);
+        tr!(format!("I couldn't find {shown}."), format!("Não achei {shown}."), format!("No encontré {shown}."))
+    })?;
     // Uma unidade mapeada (Z: → \\servidor) só aparece como rede depois de resolvida.
     if is_network(&real) {
-        return Err(NETWORK_REFUSED.into());
+        return Err(network_refused());
     }
     Ok(real)
 }
@@ -123,19 +137,39 @@ fn local_real(raw: &str) -> Result<PathBuf, String> {
 /// das pastas ocultas) e os outros discos (D:, pen drive), também fora das pastas ocultas e privadas deles.
 fn forbidden_place(real: &Path) -> Option<String> {
     if system_dirs().iter().any(|d| is_within(real, d)) {
-        return Some(format!("pastas do sistema ({})", tidy(real)));
+        let shown = tidy(real);
+        return Some(tr!(format!("system folders ({shown})"), format!("pastas do sistema ({shown})"), format!("carpetas del sistema ({shown})")));
     }
     let home = canonical(&home()).unwrap_or_else(|_| home());
     if is_within(real, &home) {
-        return is_private_config(real, &home).then(|| "AppData nem pastas ocultas: lá ficam senhas e configurações dos programas".to_owned());
+        return is_private_config(real, &home).then(|| {
+            tr!(
+                "AppData or hidden folders: that's where programs keep passwords and settings",
+                "AppData nem pastas ocultas: lá ficam senhas e configurações dos programas",
+                "AppData ni carpetas ocultas: ahí se guardan contraseñas y configuraciones de los programas"
+            )
+            .to_owned()
+        });
     }
     let system_drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()).to_lowercase();
     if real.to_string_lossy().to_lowercase().starts_with(&system_drive) {
-        return Some(format!("{} (no disco do sistema, só a sua pasta de usuário)", tidy(real)));
+        let shown = tidy(real);
+        return Some(tr!(
+            format!("{shown} (on the system disk, only your user folder)"),
+            format!("{shown} (no disco do sistema, só a sua pasta de usuário)"),
+            format!("{shown} (en el disco del sistema, solo tu carpeta de usuario)")
+        ));
     }
     let text = real.to_string_lossy();
     let root = text.find('\\').map(|i| &text[..=i]).unwrap_or(&text);
-    private_below(real, Path::new(root)).then(|| "pastas ocultas ou do sistema deste disco (como $RECYCLE.BIN e .ssh)".to_owned())
+    private_below(real, Path::new(root)).then(|| {
+        tr!(
+            "hidden or system folders on this disk (like $RECYCLE.BIN and .ssh)",
+            "pastas ocultas ou do sistema deste disco (como $RECYCLE.BIN e .ssh)",
+            "carpetas ocultas o del sistema de este disco (como $RECYCLE.BIN y .ssh)"
+        )
+        .to_owned()
+    })
 }
 
 /// O caminho de verdade de um arquivo ou pasta que uma ferramenta vai ler (ver `local_real` e `forbidden_place`).
@@ -143,14 +177,14 @@ fn forbidden_place(real: &Path) -> Option<String> {
 fn readable(raw: &str) -> Result<PathBuf, String> {
     let real = local_real(raw)?;
     if let Some(why) = forbidden_place(&real) {
-        return Err(format!("Por segurança, não leio {why}."));
+        return Err(tr!(format!("For safety, I don't read {why}."), format!("Por segurança, não leio {why}."), format!("Por seguridad, no leo {why}.")));
     }
     let ext = real.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     if matches!(ext.as_str(), "lnk" | "url") && real.is_file() {
         let mut bytes = vec![];
         let read = std::fs::File::open(&real).and_then(|f| std::io::Read::read_to_end(&mut std::io::Read::take(f, 1024 * 1024), &mut bytes));
         if read.is_err() || paths::shortcut_reaches_network(&bytes) {
-            return Err(NETWORK_REFUSED.into());
+            return Err(network_refused());
         }
     }
     Ok(real)
@@ -293,13 +327,14 @@ pub fn pc_startup() -> Value {
     use winreg::{RegKey, enums::*};
 
     let run = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    let (this_user, all_users) = (tr!("this user only", "só este usuário", "solo este usuario"), tr!("all users", "todos os usuários", "todos los usuarios"));
     let sources = [
-        (HKEY_CURRENT_USER, run, "só este usuário", r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"),
-        (HKEY_LOCAL_MACHINE, run, "todos os usuários", r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"),
+        (HKEY_CURRENT_USER, run, this_user, r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"),
+        (HKEY_LOCAL_MACHINE, run, all_users, r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"),
         (
             HKEY_LOCAL_MACHINE,
             r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run",
-            "todos os usuários",
+            all_users,
             r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32",
         ),
     ];
@@ -334,7 +369,7 @@ pub fn pc_startup() -> Value {
             if name.eq_ignore_ascii_case("desktop.ini") {
                 continue;
             }
-            items.push(json!({ "programa": name.trim_end_matches(".lnk"), "comando": tidy(&entry.path()), "para": "pasta Inicializar", "ativo": true }));
+            items.push(json!({ "programa": name.trim_end_matches(".lnk"), "comando": tidy(&entry.path()), "para": tr!("Startup folder", "pasta Inicializar", "carpeta Inicio"), "ativo": true }));
         }
     }
     let active = items.iter().filter(|i| i["ativo"] == json!(true)).count();
@@ -343,7 +378,7 @@ pub fn pc_startup() -> Value {
 
 #[cfg(not(windows))]
 pub fn pc_startup() -> Value {
-    json!({ "erro": "Disponível só no Windows nesta versão." })
+    json!({ "erro": tr!("Only available on Windows in this version.", "Disponível só no Windows nesta versão.", "Disponible solo en Windows en esta versión.") })
 }
 
 /// Um programa do Windows pelo caminho completo (%SystemRoot%), e não pelo PATH: o Windows pode estar em outro
@@ -365,7 +400,13 @@ fn wevtutil(log: &str, query: &str, max: u32) -> Result<String, String> {
         .args(["qe", log, &format!("/q:{query}"), &format!("/c:{max}"), "/rd:true", "/f:xml"])
         .creation_flags(crate::process::NO_WINDOW)
         .output()
-        .map_err(|e| format!("Não consegui ler o log de eventos: {e}"))?;
+        .map_err(|e| {
+            tr!(
+                format!("I couldn't read the event log: {e}"),
+                format!("Não consegui ler o log de eventos: {e}"),
+                format!("No pude leer el registro de eventos: {e}")
+            )
+        })?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
     }
@@ -425,21 +466,27 @@ pub fn pc_stability() -> Result<Value, String> {
     crashes.sort_by_key(|c| std::cmp::Reverse(c.1));
 
     Ok(json!({
-        "periodo": "últimos 90 dias",
+        "periodo": tr!("last 90 days", "últimos 90 dias", "últimos 90 días"),
         "telas_azuis": count(1001),
         "datas_telas_azuis": dates(1001),
         "desligamentos_inesperados": count(41),
         "datas_desligamentos_inesperados": dates(41),
         "avisos_de_desligamento_anterior_inesperado": count(6008),
         "desligamentos_ou_reinicios_pedidos": count(1074),
-        "explicacao": "desligamentos_inesperados: o PC voltou sem ter desligado direito (travou, faltou energia ou o botão foi segurado). avisos_de_desligamento_anterior_inesperado: o registro que o Windows faz ao ligar depois disso, normalmente em par com o anterior (não some os dois). desligamentos_ou_reinicios_pedidos: pedidos pela pessoa ou por um programa, como o Windows Update; são normais.",
+        "explicacao": tr!(
+            "desligamentos_inesperados: the PC came back without having shut down properly (it froze, the power went out or the button was held down). avisos_de_desligamento_anterior_inesperado: the record Windows makes when it starts after that, usually paired with the previous one (don't add the two). desligamentos_ou_reinicios_pedidos: requested by the person or by a program, like Windows Update; these are normal.",
+            "desligamentos_inesperados: o PC voltou sem ter desligado direito (travou, faltou energia ou o botão foi segurado). avisos_de_desligamento_anterior_inesperado: o registro que o Windows faz ao ligar depois disso, normalmente em par com o anterior (não some os dois). desligamentos_ou_reinicios_pedidos: pedidos pela pessoa ou por um programa, como o Windows Update; são normais.",
+            "desligamentos_inesperados: la PC volvió sin haberse apagado bien (se colgó, se fue la luz o se mantuvo presionado el botón). avisos_de_desligamento_anterior_inesperado: el registro que hace Windows al encenderse después de eso, normalmente en par con el anterior (no sumes los dos). desligamentos_ou_reinicios_pedidos: pedidos por la persona o por un programa, como Windows Update; son normales."
+        ),
         "programas_que_mais_fecharam_com_erro_30_dias": crashes.into_iter().take(5).map(|(p, n)| json!({ "programa": p, "vezes": n })).collect::<Vec<_>>(),
     }))
 }
 
 #[cfg(not(windows))]
 pub fn pc_stability() -> Result<Value, String> {
-    Ok(json!({ "erro": "Disponível só no Windows nesta versão." }))
+    Ok(
+        json!({ "erro": tr!("Only available on Windows in this version.", "Disponível só no Windows nesta versão.", "Disponible solo en Windows en esta versión.") }),
+    )
 }
 
 /// Quantos instaladores antigos o files_scan mostra, pelo caminho, dos maiores para os menores.
@@ -491,7 +538,7 @@ pub fn files_scan() -> Value {
     let mut folders: Vec<(&str, PathBuf)> =
         ["Downloads", "Desktop", "Documents", "Pictures", "Videos", "Music"].into_iter().map(|n| (n, user_folder(n))).collect();
     if let Ok(temp) = std::env::var("TEMP") {
-        folders.push(("Temporários (TEMP)", PathBuf::from(temp)));
+        folders.push((tr!("Temporary files (TEMP)", "Temporários (TEMP)", "Temporales (TEMP)"), PathBuf::from(temp)));
     }
     let mut out = vec![];
     let mut largest = vec![];
@@ -537,16 +584,22 @@ pub fn files_scan() -> Value {
         "instaladores_antigos_em_downloads": {
             "quantidade": installers.len(),
             "tamanho_gb": gb(installer_bytes),
-            "criterio": "exe, msi, zip, rar, 7z e iso com mais de 90 dias",
+            "criterio": tr!("exe, msi, zip, rar, 7z and iso older than 90 days", "exe, msi, zip, rar, 7z e iso com mais de 90 dias", "exe, msi, zip, rar, 7z e iso con más de 90 días"),
             "arquivos": shown,
             "mostrando": shown.len(),
         },
-        "observacao": "Somente leitura: nada foi apagado. Os caminhos de \"arquivos\" são os de verdade; use exatamente esses. Pastas ocultas, AppData e arquivos que estão só na nuvem ficam fora das contas (o que está só na nuvem aparece em so_na_nuvem_gb e não ocupa o disco).",
+        "observacao": tr!(
+            "Read-only: nothing was deleted. The paths in \"arquivos\" are the real ones; use exactly those. Hidden folders, AppData and files that are only in the cloud are left out of the totals (what is only in the cloud shows up in so_na_nuvem_gb and doesn't take up disk space).",
+            "Somente leitura: nada foi apagado. Os caminhos de \"arquivos\" são os de verdade; use exatamente esses. Pastas ocultas, AppData e arquivos que estão só na nuvem ficam fora das contas (o que está só na nuvem aparece em so_na_nuvem_gb e não ocupa o disco).",
+            "Solo lectura: no se borró nada. Las rutas de \"arquivos\" son las reales; usa exactamente esas. Las carpetas ocultas, AppData y los archivos que están solo en la nube quedan fuera de las cuentas (lo que está solo en la nube aparece en so_na_nuvem_gb y no ocupa el disco)."
+        ),
     })
 }
 
 pub fn net_adapters() -> Value {
-    let Ok(networks) = Networks::new_with_refreshed_list() else { return json!({ "erro": "Não consegui ler os adaptadores de rede." }) };
+    let Ok(networks) = Networks::new_with_refreshed_list() else {
+        return json!({ "erro": tr!("I couldn't read the network adapters.", "Não consegui ler os adaptadores de rede.", "No pude leer los adaptadores de red.") });
+    };
     let list: Vec<Value> = networks
         .iter()
         .filter(|(_, d)| d.total_received() > 0 || d.total_transmitted() > 0)
@@ -592,7 +645,14 @@ pub fn net_ping() -> Value {
             json!({ "destino": name, "media_ms": avg, "max_ms": times.iter().max(), "falhas": failures, "tentativas": 4 })
         })
         .collect();
-    json!({ "metodo": "tempo para abrir uma conexão (TCP 443), não é ping ICMP", "resultados": results })
+    json!({
+        "metodo": tr!(
+            "time to open a connection (TCP 443), not an ICMP ping",
+            "tempo para abrir uma conexão (TCP 443), não é ping ICMP",
+            "tiempo para abrir una conexión (TCP 443), no es ping ICMP"
+        ),
+        "resultados": results
+    })
 }
 
 /// Qualquer ferramenta dos MCPs embutidos, com os argumentos que o modelo mandou.
@@ -618,7 +678,11 @@ pub fn run_with(name: &str, args: &Value) -> Result<Value, String> {
         "link_inspect" => link::inspect(args),
         "link_visit" => link::visit(args),
         "calendar_reminder" => calendar::reminder(args),
-        _ => Err(format!("Ferramenta nativa desconhecida: {name}")),
+        _ => Err(tr!(
+            format!("Unknown native tool: {name}"),
+            format!("Ferramenta nativa desconhecida: {name}"),
+            format!("Herramienta nativa desconocida: {name}")
+        )),
     }
 }
 
@@ -631,7 +695,11 @@ fn http() -> reqwest::ClientBuilder {
 
 /// Um texto obrigatório dos argumentos.
 fn arg_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
-    args[key].as_str().map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| format!("Falta o argumento \"{key}\"."))
+    args[key]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| tr!(format!("Missing argument \"{key}\"."), format!("Falta o argumento \"{key}\"."), format!("Falta el argumento \"{key}\".")))
 }
 
 /// Uma lista de textos dos argumentos (aceita também um texto só).
@@ -732,9 +800,9 @@ mod tests {
         assert!(!is_private_config(Path::new(r"C:\Users\Ana\Documents\nota.txt"), home));
         assert_eq!(user_path("~\\Downloads\\a.pdf"), home_join(&["Downloads", "a.pdf"]));
         assert!(readable(r"C:\Windows\win.ini").is_err());
-        assert!(readable(r"\\servidor\pasta\a.txt").unwrap_err().contains("rede"));
-        assert!(readable("//servidor/pasta/a.txt").unwrap_err().contains("rede"));
-        assert!(readable(r"\\?\UNC\servidor\pasta\a.txt").unwrap_err().contains("rede"));
+        assert!(readable(r"\\servidor\pasta\a.txt").unwrap_err().contains("network"));
+        assert!(readable("//servidor/pasta/a.txt").unwrap_err().contains("network"));
+        assert!(readable(r"\\?\UNC\servidor\pasta\a.txt").unwrap_err().contains("network"));
         assert!(readable("relativo.txt").is_err());
         assert!(readable("~/.ssh/id_rsa").is_err());
         // Em outro disco também valem as pastas privadas.

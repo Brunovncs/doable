@@ -11,11 +11,11 @@ body:
         Don't paste API keys, passwords or personal data here. This page is public.
 
         Achou uma falha de segurança? Mande em particular · Found a security issue? Report it privately:
-        https://github.com/Brunovncs/doable/security/advisories/new
+        https://github.com/Brunovncs/opendoo/security/advisories/new
   - type: input
     id: version
     attributes:
-      label: Versão do Doable · Doable version
+      label: Versão do OpenDoo · OpenDoo version
       description: Em Configurações → Atualizações. · In Configurações (Settings) → Atualizações (Updates).
       placeholder: "0.2.0"
     validations:

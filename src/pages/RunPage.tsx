@@ -7,6 +7,7 @@ import { Button } from "@/components/arc/button/button";
 import { ChatComposer } from "@/components/arc/chat-thread/chat-thread";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { TextShimmer } from "@/components/arc/text-shimmer/text-shimmer";
+import { texts } from "@/i18n";
 import { formatUsd } from "@/lib/format";
 import { href, navigate } from "@/lib/router";
 import { useCommands } from "@/state/commands";
@@ -15,6 +16,76 @@ import { isActive } from "@/state/runMachine";
 import type { RunStats } from "@/state/types";
 import page from "./page.module.css";
 import styles from "./RunPage.module.css";
+
+const t = texts({
+  en: {
+    notFound: "Conversation not found",
+    notFoundDetail: "It may have been deleted from the history.",
+    seeHistory: "See history",
+    history: "History",
+    cancel: "Cancel",
+    seeAction: "See action",
+    startAgain: "Start again",
+    working: "Working",
+    waitingInput: "Waiting for you to fill in",
+    waitingApproval: "Waiting for your OK",
+    cancelled: "You cancelled this conversation.",
+    interrupted: "The app was closed during this conversation.",
+    jumpToEnd: "Go to the end of the conversation",
+    answerAbove: "Answer the request above",
+    waitAi: "Wait for the AI to finish",
+    notStarted: "This conversation didn't start",
+    askMore: "Ask for something else",
+    send: "Send",
+    disclaimer: "AI can make mistakes. Double-check anything important.",
+  },
+  "pt-BR": {
+    notFound: "Conversa não encontrada",
+    notFoundDetail: "Ela pode ter sido apagada do histórico.",
+    seeHistory: "Ver histórico",
+    history: "Histórico",
+    cancel: "Cancelar",
+    seeAction: "Ver ação",
+    startAgain: "Começar de novo",
+    working: "Trabalhando",
+    waitingInput: "Aguardando você preencher",
+    waitingApproval: "Aguardando sua confirmação",
+    cancelled: "Você cancelou esta conversa.",
+    interrupted: "O app foi fechado durante esta conversa.",
+    jumpToEnd: "Ir para o fim da conversa",
+    answerAbove: "Responda o pedido acima",
+    waitAi: "Aguarde a IA terminar",
+    notStarted: "Esta conversa não começou",
+    askMore: "Peça mais alguma coisa",
+    send: "Enviar",
+    disclaimer: "A IA pode cometer erros. Confira o que for importante.",
+  },
+  es: {
+    notFound: "No se encontró la conversación",
+    notFoundDetail: "Puede que la hayan borrado del historial.",
+    seeHistory: "Ver historial",
+    history: "Historial",
+    cancel: "Cancelar",
+    seeAction: "Ver acción",
+    startAgain: "Empezar de nuevo",
+    working: "Trabajando",
+    waitingInput: "Esperando que completes",
+    waitingApproval: "Esperando tu confirmación",
+    cancelled: "Cancelaste esta conversación.",
+    interrupted: "La app se cerró durante esta conversación.",
+    jumpToEnd: "Ir al final de la conversación",
+    answerAbove: "Responde la solicitud de arriba",
+    waitAi: "Espera a que la IA termine",
+    notStarted: "Esta conversación no empezó",
+    askMore: "Pide algo más",
+    send: "Enviar",
+    disclaimer: "La IA puede cometer errores. Revisa lo que sea importante.",
+  },
+});
+
+/** Como a IA local aparece em `via`, em cada idioma (execuções antigas guardavam "IA local · modelo"). */
+const localLabels = ["IA local", "Local AI"];
+const localPrefix = /^(IA local|Local AI)\s*·\s*/;
 
 export function RunPage({ id }: { id: string }) {
   const run = useStoreSelector(s => s.runs.find(r => r.id === id));
@@ -27,6 +98,7 @@ export function RunPage({ id }: { id: string }) {
   const [awayFromEnd, setAwayFromEnd] = useState(false);
   // A posição de antes da mensagem nova chegar: depois de desenhada, ela mesma afasta a tela do fim.
   const away = useRef(false);
+  const s = t();
 
   // Quem rola é o <main>, não a janela. Longe do fim, aparece o botão de voltar para ele.
   useEffect(() => {
@@ -69,11 +141,11 @@ export function RunPage({ id }: { id: string }) {
   if (!run) {
     return (
       <EmptyState
-        title="Conversa não encontrada"
-        description="Ela pode ter sido apagada do histórico."
+        title={s.notFound}
+        description={s.notFoundDetail}
         action={
           <Button variant="secondary" onClick={() => navigate({ name: "history" })}>
-            Ver histórico
+            {s.seeHistory}
           </Button>
         }
       />
@@ -87,7 +159,7 @@ export function RunPage({ id }: { id: string }) {
       <div className={page.header}>
         <a className={page.back} href={href({ name: "history" })}>
           <ArrowLeft size={16} strokeWidth={1.75} aria-hidden="true" />
-          Histórico
+          {s.history}
         </a>
         <div className={page.headerRow}>
           <div className={styles.titleBlock}>
@@ -100,16 +172,16 @@ export function RunPage({ id }: { id: string }) {
           <div className={page.rowActions}>
             {active ? (
               <Button variant="secondary" onClick={() => dispatch({ type: "cancelRun", runId: run.id })}>
-                Cancelar
+                {s.cancel}
               </Button>
             ) : (
               run.actionId && (
                 <>
                   <Button variant="ghost" onClick={() => navigate({ name: "action", id: run.actionId! })}>
-                    Ver ação
+                    {s.seeAction}
                   </Button>
                   <Button variant="secondary" onClick={() => runAction(run.actionId!)}>
-                    Começar de novo
+                    {s.startAgain}
                   </Button>
                 </>
               )
@@ -121,12 +193,12 @@ export function RunPage({ id }: { id: string }) {
       <Transcript run={run} />
 
       <div ref={end} className={styles.status} aria-live="polite">
-        {run.status === "running" && <TextShimmer>Trabalhando</TextShimmer>}
+        {run.status === "running" && <TextShimmer>{s.working}</TextShimmer>}
         {run.status === "waiting" && (
-          <span className={styles.waiting}>{run.wait?.kind === "input" ? "Aguardando você preencher" : "Aguardando sua confirmação"}</span>
+          <span className={styles.waiting}>{run.wait?.kind === "input" ? s.waitingInput : s.waitingApproval}</span>
         )}
-        {run.status === "cancelled" && <span className={styles.muted}>Você cancelou esta conversa.</span>}
-        {run.status === "interrupted" && <span className={styles.muted}>O app foi fechado durante esta conversa.</span>}
+        {run.status === "cancelled" && <span className={styles.muted}>{s.cancelled}</span>}
+        {run.status === "interrupted" && <span className={styles.muted}>{s.interrupted}</span>}
       </div>
 
       <div className={styles.composer}>
@@ -136,16 +208,16 @@ export function RunPage({ id }: { id: string }) {
           data-hidden={!awayFromEnd}
           tabIndex={awayFromEnd ? 0 : -1}
           aria-hidden={!awayFromEnd}
-          aria-label="Ir para o fim da conversa"
+          aria-label={s.jumpToEnd}
           onClick={() => end.current?.scrollIntoView({ block: "end", behavior: "smooth" })}
         >
           <ArrowDown size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
         <ChatComposer
-          placeholder={run.status === "waiting" ? "Responda o pedido acima" : active ? "Aguarde a IA terminar" : run.status === "blocked" ? "Esta conversa não começou" : "Peça mais alguma coisa"}
+          placeholder={run.status === "waiting" ? s.answerAbove : active ? s.waitAi : run.status === "blocked" ? s.notStarted : s.askMore}
           allowAttachments={false}
           disabled={active || run.status === "blocked"}
-          labels={{ send: "Enviar" }}
+          labels={{ send: s.send }}
           onSend={draft => {
             const text = draft.text.trim();
             if (text) sendFollowUp(run.id, text);
@@ -161,7 +233,7 @@ export function RunPage({ id }: { id: string }) {
               onChange={model => dispatch({ type: "runPatch", runId: run.id, patch: { agent: { ...run.agent, model } } })}
             />
           )}
-          <p className={styles.disclaimer}>A IA pode cometer erros. Confira o que for importante.</p>
+          <p className={styles.disclaimer}>{s.disclaimer}</p>
         </div>
       </div>
     </div>
@@ -175,8 +247,8 @@ export function RunPage({ id }: { id: string }) {
 function metaLine(engine: string, via: string, costNote: string, stats?: RunStats): string[] {
   if (engine === "agent") return [via, duration(stats)].filter(Boolean);
   if (engine === "cloud") return [via, duration(stats), stats?.costUsd ? formatUsd(stats.costUsd) : costNote].filter(Boolean);
-  const model = stats?.model ?? via.replace(/^IA local\s*·\s*/, "");
-  return [model, duration(stats)].filter(p => p && p !== "IA local");
+  const model = stats?.model ?? via.replace(localPrefix, "");
+  return [model, duration(stats)].filter(p => p && !localLabels.includes(p));
 }
 
 function duration(stats?: RunStats): string {

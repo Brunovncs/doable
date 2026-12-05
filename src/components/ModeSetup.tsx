@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, ExternalLink, KeyRound, LogIn } from "lucide-react";
-import { cloudKeyDelete, cloudKeySave, cloudModels, errorText, openLink, openRouterCredits, openRouterSignIn, openRouterSignInCancel, type CloudModelInfo } from "@/agent/bridge";
+import { cloudKeyDelete, cloudKeySave, cloudModels, errorText, isCancelled, openLink, openRouterCredits, openRouterSignIn, openRouterSignInCancel, type CloudModelInfo } from "@/agent/bridge";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
 import { PasswordField } from "@/components/arc/password-field/password-field";
@@ -9,6 +9,7 @@ import { Select } from "@/components/arc/select/select";
 import { TextShimmer } from "@/components/arc/text-shimmer/text-shimmer";
 import { byokProviders, type ByokProvider, type CloudProvider, type ExecMode } from "@/data/connections";
 import { formatUsd } from "@/lib/format";
+import { texts } from "@/i18n";
 import { useDispatch, useStoreSelector } from "@/state/context";
 import { monthSpend } from "@/state/metering";
 import type { CloudModel } from "@/state/types";
@@ -17,6 +18,120 @@ import { AgentSetup } from "./agents/AgentSetup";
 import { LocalSetup } from "./local/LocalSetup";
 import styles from "./ModeSetup.module.css";
 import { friendlyError } from "@/agent/errors";
+
+const t = texts({
+  en: {
+    openRouterTitle: "My OpenRouter account",
+    openRouterInfo: "You sign in with your own account, and each conversation is paid from your OpenRouter credits. The key stays in Windows Credential Manager.",
+    connected: (last4: string | null | undefined) => `Connected${last4 ? `, key ending in ${last4}` : ""}.`,
+    capLabel: "Monthly spending cap in OpenDoo",
+    capDetail: "OpenDoo adds up the cost OpenRouter reports on each answer and stops running when it reaches the cap.",
+    noCap: "No cap",
+    useOpenRouter: "Use OpenRouter",
+    disconnect: "Disconnect",
+    continueInBrowser: "Continue in your browser and authorize OpenDoo…",
+    openAgain: "Open again",
+    cancel: "Cancel",
+    signInFailed: "Couldn't sign in",
+    signIn: "Sign in with OpenRouter",
+    spentMonth: (usd: string) => `${usd} spent by OpenDoo this month`,
+    accountCredit: (usd: string) => `${usd} of credit in the account`,
+    keyRemaining: (usd: string) => `${usd} left in this key's limit`,
+    byokTitle: "My API key",
+    byokInfo: "Billing goes straight to your account with the provider. The key stays in Windows Credential Manager, never in OpenDoo.",
+    byokSaved: (provider: string, last4: string) => `${provider} API, key ending in ${last4}.`,
+    useMyKey: "Use my key",
+    removeKey: "Remove key",
+    provider: "Provider",
+    apiKey: "API key",
+    showKey: "Show key",
+    hideKey: "Hide key",
+    keyRejected: "Key not accepted",
+    checkAndSave: "Check and save",
+    perMillion: (input: string, output: string) => ` · ${input} / ${output} per million tokens`,
+    loadingModels: "Looking up the models…",
+    modelsFailed: "Couldn't list the models",
+    searchModel: "Search models",
+    searchPlaceholder: "E.g. claude, gpt, gemini, qwen",
+    model: "Model",
+    chooseModel: "Choose a model",
+    modelDetail: "Only models that use tools show up, since actions need them.",
+  },
+  "pt-BR": {
+    openRouterTitle: "Minha conta OpenRouter",
+    openRouterInfo: "Você entra com a sua conta, e cada conversa sai dos seus créditos no OpenRouter. A chave fica no cofre de senhas do Windows.",
+    connected: (last4: string | null | undefined) => `Conectada${last4 ? `, chave terminada em ${last4}` : ""}.`,
+    capLabel: "Teto de gasto por mês no OpenDoo",
+    capDetail: "O OpenDoo soma o custo que o OpenRouter informa em cada resposta e para de rodar quando chegar no teto.",
+    noCap: "Sem teto",
+    useOpenRouter: "Usar o OpenRouter",
+    disconnect: "Desconectar",
+    continueInBrowser: "Continue no navegador e autorize o OpenDoo…",
+    openAgain: "Abrir de novo",
+    cancel: "Cancelar",
+    signInFailed: "Não deu para entrar",
+    signIn: "Entrar com o OpenRouter",
+    spentMonth: (usd: string) => `${usd} gastos pelo OpenDoo este mês`,
+    accountCredit: (usd: string) => `${usd} de crédito na conta`,
+    keyRemaining: (usd: string) => `${usd} restantes no limite desta chave`,
+    byokTitle: "Minha chave de API",
+    byokInfo: "A cobrança vai direto para a sua conta no provedor. A chave fica no cofre de senhas do Windows, nunca no OpenDoo.",
+    byokSaved: (provider: string, last4: string) => `API ${provider}, chave terminada em ${last4}.`,
+    useMyKey: "Usar minha chave",
+    removeKey: "Remover chave",
+    provider: "Provedor",
+    apiKey: "Chave de API",
+    showKey: "Mostrar chave",
+    hideKey: "Esconder chave",
+    keyRejected: "Chave não aceita",
+    checkAndSave: "Conferir e salvar",
+    perMillion: (input: string, output: string) => ` · ${input} / ${output} por milhão de tokens`,
+    loadingModels: "Buscando os modelos…",
+    modelsFailed: "Não deu para listar os modelos",
+    searchModel: "Buscar modelo",
+    searchPlaceholder: "Ex.: claude, gpt, gemini, qwen",
+    model: "Modelo",
+    chooseModel: "Escolha um modelo",
+    modelDetail: "Só aparecem os que usam ferramentas, que as ações precisam.",
+  },
+  es: {
+    openRouterTitle: "Mi cuenta de OpenRouter",
+    openRouterInfo: "Entras con tu propia cuenta, y cada conversación se paga con tus créditos de OpenRouter. La clave queda en el Administrador de credenciales de Windows.",
+    connected: (last4: string | null | undefined) => `Conectada${last4 ? `, clave terminada en ${last4}` : ""}.`,
+    capLabel: "Tope de gasto mensual en OpenDoo",
+    capDetail: "OpenDoo suma el costo que OpenRouter informa en cada respuesta y deja de ejecutar cuando llega al tope.",
+    noCap: "Sin tope",
+    useOpenRouter: "Usar OpenRouter",
+    disconnect: "Desconectar",
+    continueInBrowser: "Continúa en el navegador y autoriza a OpenDoo…",
+    openAgain: "Abrir de nuevo",
+    cancel: "Cancelar",
+    signInFailed: "No se pudo entrar",
+    signIn: "Entrar con OpenRouter",
+    spentMonth: (usd: string) => `${usd} gastados por OpenDoo este mes`,
+    accountCredit: (usd: string) => `${usd} de crédito en la cuenta`,
+    keyRemaining: (usd: string) => `${usd} restantes en el límite de esta clave`,
+    byokTitle: "Mi clave de API",
+    byokInfo: "El cobro va directo a tu cuenta con el proveedor. La clave queda en el Administrador de credenciales de Windows, nunca en OpenDoo.",
+    byokSaved: (provider: string, last4: string) => `API de ${provider}, clave terminada en ${last4}.`,
+    useMyKey: "Usar mi clave",
+    removeKey: "Quitar clave",
+    provider: "Proveedor",
+    apiKey: "Clave de API",
+    showKey: "Mostrar clave",
+    hideKey: "Ocultar clave",
+    keyRejected: "Clave no aceptada",
+    checkAndSave: "Verificar y guardar",
+    perMillion: (input: string, output: string) => ` · ${input} / ${output} por millón de tokens`,
+    loadingModels: "Buscando los modelos…",
+    modelsFailed: "No se pudieron listar los modelos",
+    searchModel: "Buscar modelo",
+    searchPlaceholder: "Ej.: claude, gpt, gemini, qwen",
+    model: "Modelo",
+    chooseModel: "Elige un modelo",
+    modelDetail: "Solo aparecen los que usan herramientas, que las acciones necesitan.",
+  },
+});
 
 /** Passo de configuração de um modo de execução. Chama `onDone` quando o modo fica ativo. */
 export function ModeSetup({ mode, onDone }: { mode: ExecMode; onDone?: () => void }) {
@@ -78,9 +193,11 @@ function OpenRouterSetup({ onDone }: { onDone?: () => void }) {
       setLogin({ phase: "idle" });
     } catch (error) {
       const text = errorText(error);
-      setLogin(text === "cancelado" ? { phase: "idle" } : { phase: "failed", error: friendlyError(text) });
+      setLogin(isCancelled(text) ? { phase: "idle" } : { phase: "failed", error: friendlyError(text) });
     }
   };
+
+  const s = t();
 
   const disconnect = () => {
     void cloudKeyDelete("openrouter").catch(() => undefined);
@@ -89,19 +206,19 @@ function OpenRouterSetup({ onDone }: { onDone?: () => void }) {
 
   return (
     <div className={styles.panel}>
-      <Header title="Minha conta OpenRouter" info="Você entra com a sua conta, e cada conversa sai dos seus créditos no OpenRouter. A chave fica no cofre de senhas do Windows." />
+      <Header title={s.openRouterTitle} info={s.openRouterInfo} />
       {account.connected ? (
         <>
-          <ActiveNote>{`Conectada${account.last4 ? `, chave terminada em ${account.last4}` : ""}.`}</ActiveNote>
+          <ActiveNote>{s.connected(account.last4)}</ActiveNote>
           <Credits spent={monthSpend(connection)} />
           <div className={styles.field}>
             <CloudModelPicker provider="openrouter" value={account.model} onChange={model => patch({ model })} />
           </div>
           <div className={styles.field}>
             <Select
-              label="Teto de gasto por mês no Doable"
-              description="O Doable soma o custo que o OpenRouter informa em cada resposta e para de rodar quando chegar no teto."
-              options={caps.map(cap => ({ value: String(cap), label: cap === null ? "Sem teto" : formatUsd(cap) }))}
+              label={s.capLabel}
+              description={s.capDetail}
+              options={caps.map(cap => ({ value: String(cap), label: cap === null ? s.noCap : formatUsd(cap) }))}
               value={String(account.monthlyCap)}
               onValueChange={v => patch({ monthlyCap: v === "null" ? null : Number(v) })}
             />
@@ -109,40 +226,40 @@ function OpenRouterSetup({ onDone }: { onDone?: () => void }) {
           <div className={styles.actions}>
             {!active && (
               <Button disabled={!account.model} onClick={activate}>
-                Usar o OpenRouter
+                {s.useOpenRouter}
               </Button>
             )}
             <Button variant="ghost" onClick={disconnect}>
-              Desconectar
+              {s.disconnect}
             </Button>
           </div>
         </>
       ) : login.phase === "waiting" ? (
         <div className={styles.form}>
-          <TextShimmer>Continue no navegador e autorize o Doable…</TextShimmer>
+          <TextShimmer>{s.continueInBrowser}</TextShimmer>
           <div className={styles.actions}>
             {login.url && (
               <Button variant="secondary" onClick={() => openLink(login.url!)}>
                 <ExternalLink size={16} strokeWidth={1.75} aria-hidden="true" />
-                Abrir de novo
+                {s.openAgain}
               </Button>
             )}
             <Button variant="ghost" onClick={() => void openRouterSignInCancel().catch(() => undefined)}>
-              Cancelar
+              {s.cancel}
             </Button>
           </div>
         </div>
       ) : (
         <div className={styles.form}>
           {login.phase === "failed" && (
-            <Alert tone="danger" title="Não deu para entrar">
+            <Alert tone="danger" title={s.signInFailed}>
               {login.error}
             </Alert>
           )}
           <div className={styles.actions}>
             <Button onClick={() => void signIn()}>
               <LogIn size={16} strokeWidth={1.75} aria-hidden="true" />
-              Entrar com o OpenRouter
+              {s.signIn}
             </Button>
           </div>
         </div>
@@ -151,7 +268,7 @@ function OpenRouterSetup({ onDone }: { onDone?: () => void }) {
   );
 }
 
-/** Os créditos da conta, perguntados ao OpenRouter ao abrir a tela, e o gasto do mês somado pelo Doable. */
+/** Os créditos da conta, perguntados ao OpenRouter ao abrir a tela, e o gasto do mês somado pelo OpenDoo. */
 function Credits({ spent }: { spent: number }) {
   const [credits, setCredits] = useState<Awaited<ReturnType<typeof openRouterCredits>> | "failed" | null>(null);
   useEffect(() => {
@@ -164,10 +281,11 @@ function Credits({ spent }: { spent: number }) {
       live = false;
     };
   }, []);
-  const parts = [`${formatUsd(spent)} gastos pelo Doable este mês`];
+  const s = t();
+  const parts = [s.spentMonth(formatUsd(spent))];
   if (credits && credits !== "failed") {
-    if (credits.scope === "account" && credits.remaining !== null) parts.push(`${formatUsd(credits.remaining)} de crédito na conta`);
-    else if (credits.remaining !== null) parts.push(`${formatUsd(credits.remaining)} restantes no limite desta chave`);
+    if (credits.scope === "account" && credits.remaining !== null) parts.push(s.accountCredit(formatUsd(credits.remaining)));
+    else if (credits.remaining !== null) parts.push(s.keyRemaining(formatUsd(credits.remaining)));
   }
   return <p className={styles.note}>{parts.join(" · ")}</p>;
 }
@@ -199,6 +317,8 @@ function ByokSetup({ onDone }: { onDone?: () => void }) {
     }
   }
 
+  const s = t();
+
   const remove = () => {
     if (saved) void cloudKeyDelete(saved.provider).catch(() => undefined);
     dispatch({ type: "disconnectMode", mode: "byok" });
@@ -206,10 +326,10 @@ function ByokSetup({ onDone }: { onDone?: () => void }) {
 
   return (
     <div className={styles.panel}>
-      <Header title="Minha chave de API" info="A cobrança vai direto para a sua conta no provedor. A chave fica no cofre de senhas do Windows, nunca no Doable." />
+      <Header title={s.byokTitle} info={s.byokInfo} />
       {saved ? (
         <>
-          <ActiveNote>{`API ${byokProviders.find(p => p.value === saved.provider)?.label}, chave terminada em ${saved.last4}.`}</ActiveNote>
+          <ActiveNote>{s.byokSaved(byokProviders.find(p => p.value === saved.provider)?.label ?? saved.provider, saved.last4)}</ActiveNote>
           <div className={styles.field}>
             <CloudModelPicker
               provider={saved.provider}
@@ -220,23 +340,23 @@ function ByokSetup({ onDone }: { onDone?: () => void }) {
           <div className={styles.actions}>
             {!active && (
               <Button disabled={!saved.model} onClick={activate}>
-                Usar minha chave
+                {s.useMyKey}
               </Button>
             )}
             <Button variant="ghost" onClick={remove}>
-              Remover chave
+              {s.removeKey}
             </Button>
           </div>
         </>
       ) : (
         <div className={styles.form}>
-          <Select label="Provedor" options={byokProviders.map(p => ({ value: p.value, label: p.label }))} value={provider} onValueChange={v => setProvider(v as ByokProvider)} />
+          <Select label={s.provider} options={byokProviders.map(p => ({ value: p.value, label: p.label }))} value={provider} onValueChange={v => setProvider(v as ByokProvider)} />
           <PasswordField
-            label="Chave de API"
+            label={s.apiKey}
             placeholder={`${expected.prefix}...`}
             value={key}
             autoComplete="off"
-            messages={{ showPassword: "Mostrar chave", hidePassword: "Esconder chave" }}
+            messages={{ showPassword: s.showKey, hidePassword: s.hideKey }}
             disabled={form.status === "checking"}
             onChange={event => {
               setKey(event.target.value);
@@ -244,14 +364,14 @@ function ByokSetup({ onDone }: { onDone?: () => void }) {
             }}
           />
           {error && (
-            <Alert tone="danger" title="Chave não aceita">
+            <Alert tone="danger" title={s.keyRejected}>
               {error}
             </Alert>
           )}
           <div className={styles.actions}>
             <Button loading={form.status === "checking"} disabled={!key.trim()} onClick={() => void save()}>
               <KeyRound size={16} strokeWidth={1.75} aria-hidden="true" />
-              Conferir e salvar
+              {s.checkAndSave}
             </Button>
           </div>
         </div>
@@ -270,7 +390,7 @@ const rank = (m: CloudModelInfo) => {
 type ModelList = { status: "loading" } | { status: "ok"; models: CloudModelInfo[] } | { status: "failed"; error: string };
 
 const price = (m: { priceIn?: number | null; priceOut?: number | null }) =>
-  m.priceIn != null && m.priceOut != null ? ` · ${formatUsd(m.priceIn)} / ${formatUsd(m.priceOut)} por milhão de tokens` : "";
+  m.priceIn != null && m.priceOut != null ? t().perMillion(formatUsd(m.priceIn), formatUsd(m.priceOut)) : "";
 
 /**
  * O modelo da nuvem. Só entram os que aceitam ferramentas: sem elas as ações não funcionam. A lista do OpenRouter
@@ -291,19 +411,20 @@ function CloudModelPicker({ provider, value, onChange }: { provider: CloudProvid
     };
   }, [provider]);
 
-  if (list.status === "loading") return <TextShimmer className={styles.note}>Buscando os modelos…</TextShimmer>;
-  if (list.status === "failed") return <Alert tone="danger" title="Não deu para listar os modelos">{list.error}</Alert>;
+  const s = t();
+  if (list.status === "loading") return <TextShimmer className={styles.note}>{s.loadingModels}</TextShimmer>;
+  if (list.status === "failed") return <Alert tone="danger" title={s.modelsFailed}>{list.error}</Alert>;
 
   const q = query.trim().toLowerCase();
   const matches = (q ? list.models.filter(m => `${m.name} ${m.id}`.toLowerCase().includes(q)) : list.models).slice(0, 60);
   const options: { id: string; name: string; priceIn?: number | null; priceOut?: number | null }[] = value && !matches.some(m => m.id === value.id) ? [{ id: value.id, name: value.name }, ...matches] : matches;
   return (
     <div className={styles.form}>
-      {list.models.length > 12 && <SearchField label="Buscar modelo" placeholder="Ex.: claude, gpt, gemini, qwen" value={query} onValueChange={setQuery} />}
+      {list.models.length > 12 && <SearchField label={s.searchModel} placeholder={s.searchPlaceholder} value={query} onValueChange={setQuery} />}
       <Select
-        label="Modelo"
-        placeholder="Escolha um modelo"
-        description="Só aparecem os que usam ferramentas, que as ações precisam."
+        label={s.model}
+        placeholder={s.chooseModel}
+        description={s.modelDetail}
         options={options.map(m => ({ value: m.id, label: `${m.name}${price(m)}` }))}
         value={value?.id}
         onValueChange={id => {

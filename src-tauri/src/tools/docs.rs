@@ -31,7 +31,8 @@ pub fn list(args: &Value) -> Result<Value, String> {
         Some(raw) => {
             let p = readable(raw)?;
             if !p.is_dir() {
-                return Err(format!("{} não é uma pasta.", tidy(&p)));
+                let p = tidy(&p);
+                return Err(tr!(format!("{p} is not a folder."), format!("{p} não é uma pasta."), format!("{p} no es una carpeta.")));
             }
             vec![p]
         }
@@ -76,7 +77,11 @@ pub fn list(args: &Value) -> Result<Value, String> {
         "total_encontrado": total,
         "mostrando": total.min(LIST_CAP),
         "parcial": partial,
-        "observacao": "Os mais recentes primeiro, até 3 níveis de subpastas, fora pastas ocultas e AppData. Para ler um deles, use doc_read com o caminho. Os marcados com so_na_nuvem estão só no OneDrive: lê-los faz o Windows baixar o arquivo.",
+        "observacao": tr!(
+            "Newest first, up to 3 levels of subfolders, skipping hidden folders and AppData. To read one, use doc_read with the path. The ones marked so_na_nuvem are only in OneDrive: reading them makes Windows download the file.",
+            "Os mais recentes primeiro, até 3 níveis de subpastas, fora pastas ocultas e AppData. Para ler um deles, use doc_read com o caminho. Os marcados com so_na_nuvem estão só no OneDrive: lê-los faz o Windows baixar o arquivo.",
+            "Los más recientes primero, hasta 3 niveles de subcarpetas, sin carpetas ocultas ni AppData. Para leer uno, usa doc_read con la ruta. Los marcados con so_na_nuvem están solo en OneDrive: leerlos hace que Windows descargue el archivo."
+        ),
     }))
 }
 
@@ -88,14 +93,20 @@ pub fn read(args: &Value) -> Result<Value, String> {
     let path = readable(arg_str(args, "arquivo")?)?;
     let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
     if !meta.is_file() {
-        return Err(format!("{} não é um arquivo.", tidy(&path)));
+        let path = tidy(&path);
+        return Err(tr!(format!("{path} is not a file."), format!("{path} não é um arquivo."), format!("{path} no es un archivo.")));
     }
     let max_rows = args["max_linhas"].as_u64().map(|n| n.clamp(1, 5000) as usize);
     let sheet = args["planilha"].as_str().map(str::trim).filter(|s| !s.is_empty());
     let kind = extension(&path);
     let cap = if kind == "pdf" { 60 } else { 100 } * 1024 * 1024;
     if meta.len() > cap {
-        return Err(format!("O arquivo tem {} MB; leio até {} MB.", meta.len() / (1024 * 1024), cap / (1024 * 1024)));
+        let (size, cap) = (meta.len() / (1024 * 1024), cap / (1024 * 1024));
+        return Err(tr!(
+            format!("The file is {size} MB; I read up to {cap} MB."),
+            format!("O arquivo tem {size} MB; leio até {cap} MB."),
+            format!("El archivo tiene {size} MB; leo hasta {cap} MB.")
+        ));
     }
     let mut extra = serde_json::Map::new();
     let mut note = None;
@@ -126,11 +137,24 @@ pub fn read(args: &Value) -> Result<Value, String> {
             extra.insert("planilhas".into(), json!(book.sheets));
             extra.insert("linhas_lidas".into(), json!(book.rows));
             if book.cut {
-                note = Some("Só as primeiras linhas de cada planilha: peça mais com max_linhas, ou uma planilha só com planilha.".to_owned());
+                note = Some(
+                    tr!(
+                        "Only the first rows of each sheet: ask for more with max_linhas, or for a single sheet with planilha.",
+                        "Só as primeiras linhas de cada planilha: peça mais com max_linhas, ou uma planilha só com planilha.",
+                        "Solo las primeras filas de cada hoja: pide más con max_linhas, o una sola hoja con planilha."
+                    )
+                    .to_owned(),
+                );
             }
             if book.too_big {
-                note = Some(format!(
-                    "A planilha passou de {MAX_CELLS} células (ou dos limites do Excel) e parei de ler ali: o texto e as somas cobrem só o começo."
+                note = Some(tr!(
+                    format!(
+                        "The spreadsheet has more than {MAX_CELLS} cells (or goes past Excel's limits) and I stopped reading there: the text and the totals cover only the beginning."
+                    ),
+                    format!("A planilha passou de {MAX_CELLS} células (ou dos limites do Excel) e parei de ler ali: o texto e as somas cobrem só o começo."),
+                    format!(
+                        "La hoja de cálculo supera las {MAX_CELLS} celdas (o los límites de Excel) y dejé de leer ahí: el texto y las sumas cubren solo el comienzo."
+                    )
                 ));
             }
             if !book.tables.is_empty() {
@@ -143,16 +167,49 @@ pub fn read(args: &Value) -> Result<Value, String> {
             extra.insert("paginas".into(), json!(pdf.pages));
             extra.insert("paginas_lidas".into(), json!(pdf.read));
             if pdf.text.chars().filter(|c| c.is_alphanumeric()).count() < 20 && pdf.stop.is_none() {
-                note =
-                    Some("Este PDF não tem texto para ler: parece ser uma imagem digitalizada (foto ou scanner). Seria preciso OCR para tirar o texto.".into());
+                note = Some(
+                    tr!(
+                        "This PDF has no text to read: it looks like a scanned image (photo or scanner). Getting the text out would need OCR.",
+                        "Este PDF não tem texto para ler: parece ser uma imagem digitalizada (foto ou scanner). Seria preciso OCR para tirar o texto.",
+                        "Este PDF no tiene texto para leer: parece una imagen escaneada (foto o escáner). Haría falta OCR para sacar el texto."
+                    )
+                    .into(),
+                );
             }
             note = pdf.stop.or(note);
             pdf.text
         }
-        "xls" => return Err("Ainda não leio planilhas .xls (o formato antigo do Excel). Abra no Excel e salve como .xlsx ou .csv.".into()),
-        "doc" => return Err("Ainda não leio documentos .doc (o formato antigo do Word). Abra no Word e salve como .docx.".into()),
-        "odt" | "ods" => return Err("Ainda não leio arquivos do LibreOffice (.odt, .ods). Salve como .docx, .xlsx ou PDF.".into()),
-        other => return Err(format!("Não sei ler arquivos .{other}. Leio PDF, .docx, .xlsx, .csv, .ofx, .txt, .md, .json e .xml.")),
+        "xls" => {
+            return Err(tr!(
+                "I can't read .xls spreadsheets yet (Excel's old format). Open it in Excel and save it as .xlsx or .csv.",
+                "Ainda não leio planilhas .xls (o formato antigo do Excel). Abra no Excel e salve como .xlsx ou .csv.",
+                "Todavía no leo hojas de cálculo .xls (el formato antiguo de Excel). Ábrela en Excel y guárdala como .xlsx o .csv."
+            )
+            .into());
+        }
+        "doc" => {
+            return Err(tr!(
+                "I can't read .doc documents yet (Word's old format). Open it in Word and save it as .docx.",
+                "Ainda não leio documentos .doc (o formato antigo do Word). Abra no Word e salve como .docx.",
+                "Todavía no leo documentos .doc (el formato antiguo de Word). Ábrelo en Word y guárdalo como .docx."
+            )
+            .into());
+        }
+        "odt" | "ods" => {
+            return Err(tr!(
+                "I can't read LibreOffice files (.odt, .ods) yet. Save it as .docx, .xlsx or PDF.",
+                "Ainda não leio arquivos do LibreOffice (.odt, .ods). Salve como .docx, .xlsx ou PDF.",
+                "Todavía no leo archivos de LibreOffice (.odt, .ods). Guárdalo como .docx, .xlsx o PDF."
+            )
+            .into());
+        }
+        other => {
+            return Err(tr!(
+                format!("I don't know how to read .{other} files. I read PDF, .docx, .xlsx, .csv, .ofx, .txt, .md, .json and .xml."),
+                format!("Não sei ler arquivos .{other}. Leio PDF, .docx, .xlsx, .csv, .ofx, .txt, .md, .json e .xml."),
+                format!("No sé leer archivos .{other}. Leo PDF, .docx, .xlsx, .csv, .ofx, .txt, .md, .json y .xml.")
+            ));
+        }
     };
     let chars = text.chars().count();
     let truncated = clip_chars(&mut text, TEXT_CAP);
@@ -166,15 +223,24 @@ pub fn read(args: &Value) -> Result<Value, String> {
         "texto": text,
     });
     if let Some(mut t) = totals {
-        t["observacao"] = json!(
-            "Calculado pelo Doable sobre todas as linhas do arquivo, não só as do texto (que pode chegar cortado). Use estes números em vez de somar à mão; linhas de total ou saldo já prontas ficam fora da soma para não contar duas vezes."
-        );
+        t["observacao"] = json!(tr!(
+            "Calculated by OpenDoo over every row of the file, not just the ones in the text (which may arrive cut off). Use these numbers instead of adding by hand; ready-made total or balance rows are left out of the sum so they aren't counted twice.",
+            "Calculado pelo OpenDoo sobre todas as linhas do arquivo, não só as do texto (que pode chegar cortado). Use estes números em vez de somar à mão; linhas de total ou saldo já prontas ficam fora da soma para não contar duas vezes.",
+            "Calculado por OpenDoo sobre todas las filas del archivo, no solo las del texto (que puede llegar cortado). Usa estos números en lugar de sumar a mano; las filas de total o saldo ya hechas quedan fuera de la suma para no contarlas dos veces."
+        ));
         extra.insert("totais".into(), t);
     }
     if let Value::Object(map) = &mut out {
         map.extend(extra);
         if truncated {
-            map.insert("observacao".into(), json!(format!("Texto cortado nos primeiros {TEXT_CAP} caracteres de {chars}.")));
+            map.insert(
+                "observacao".into(),
+                json!(tr!(
+                    format!("Text cut at the first {TEXT_CAP} characters of {chars}."),
+                    format!("Texto cortado nos primeiros {TEXT_CAP} caracteres de {chars}."),
+                    format!("Texto cortado en los primeros {TEXT_CAP} caracteres de {chars}.")
+                )),
+            );
         }
         if let Some(note) = note {
             map.insert("observacao".into(), json!(note));
@@ -237,15 +303,32 @@ fn pdf_text(bytes: Vec<u8>) -> Result<PdfText, String> {
     });
     match rx.recv_timeout(PDF_BUDGET + Duration::from_secs(5)) {
         Ok(Ok(result)) => result,
-        Ok(Err(_)) => Err("O leitor de PDF falhou neste arquivo (formato que ele não entende). Tente abrir e salvar de novo como PDF.".into()),
-        Err(_) => Err(format!("Este PDF demorou demais para ler (mais de {} segundos) e desisti dele.", PDF_BUDGET.as_secs() + 5)),
+        Ok(Err(_)) => Err(tr!(
+            "The PDF reader failed on this file (a format it doesn't understand). Try opening it and saving it again as PDF.",
+            "O leitor de PDF falhou neste arquivo (formato que ele não entende). Tente abrir e salvar de novo como PDF.",
+            "El lector de PDF falló con este archivo (un formato que no entiende). Intenta abrirlo y guardarlo de nuevo como PDF."
+        )
+        .into()),
+        Err(_) => {
+            let secs = PDF_BUDGET.as_secs() + 5;
+            Err(tr!(
+                format!("This PDF took too long to read (more than {secs} seconds) and I gave up on it."),
+                format!("Este PDF demorou demais para ler (mais de {secs} segundos) e desisti dele."),
+                format!("Este PDF tardó demasiado en leerse (más de {secs} segundos) y lo dejé.")
+            ))
+        }
     }
 }
 
 fn pdf_pages(bytes: &[u8], deadline: Instant) -> Result<PdfText, String> {
-    let mut doc = pdf_extract::Document::load_mem(bytes).map_err(|e| format!("Não consegui ler este PDF: {e}"))?;
+    let mut doc = pdf_extract::Document::load_mem(bytes).map_err(|e| unreadable_pdf(&e))?;
     if doc.is_encrypted() && doc.decrypt("").is_err() {
-        return Err("Este PDF é protegido por senha: não consigo ler o texto.".into());
+        return Err(tr!(
+            "This PDF is password-protected: I can't read the text.",
+            "Este PDF é protegido por senha: não consigo ler o texto.",
+            "Este PDF está protegido con contraseña: no puedo leer el texto."
+        )
+        .into());
     }
     let pages = doc.get_pages();
     let mut raw = String::new();
@@ -254,15 +337,30 @@ fn pdf_pages(bytes: &[u8], deadline: Instant) -> Result<PdfText, String> {
     let mut first_error = None;
     for &number in pages.keys() {
         if read >= PDF_PAGES {
-            stop = Some(format!("Li só as primeiras {PDF_PAGES} páginas de {}.", pages.len()));
+            let total = pages.len();
+            stop = Some(tr!(
+                format!("I read only the first {PDF_PAGES} pages of {total}."),
+                format!("Li só as primeiras {PDF_PAGES} páginas de {total}."),
+                format!("Leí solo las primeras {PDF_PAGES} páginas de {total}.")
+            ));
             break;
         }
         if Instant::now() > deadline {
-            stop = Some(format!("Li {read} de {} páginas: o resto passou do tempo limite de {} segundos.", pages.len(), PDF_BUDGET.as_secs()));
+            let (total, secs) = (pages.len(), PDF_BUDGET.as_secs());
+            stop = Some(tr!(
+                format!("I read {read} of {total} pages: the rest went past the {secs}-second time limit."),
+                format!("Li {read} de {total} páginas: o resto passou do tempo limite de {secs} segundos."),
+                format!("Leí {read} de {total} páginas: el resto superó el tiempo límite de {secs} segundos.")
+            ));
             break;
         }
         if raw.len() > TEXT_CAP * 4 {
-            stop = Some(format!("O texto passou do limite na página {read} de {}; o resto não foi lido.", pages.len()));
+            let total = pages.len();
+            stop = Some(tr!(
+                format!("The text went past the limit on page {read} of {total}; the rest wasn't read."),
+                format!("O texto passou do limite na página {read} de {total}; o resto não foi lido."),
+                format!("El texto superó el límite en la página {read} de {total}; el resto no se leyó.")
+            ));
             break;
         }
         let mut page = String::new();
@@ -278,7 +376,7 @@ fn pdf_pages(bytes: &[u8], deadline: Instant) -> Result<PdfText, String> {
     if raw.trim().is_empty()
         && let Some(e) = first_error
     {
-        return Err(format!("Não consegui ler este PDF: {e}"));
+        return Err(unreadable_pdf(&e));
     }
     let mut text = String::with_capacity(raw.len());
     let mut blank = 0;
@@ -291,6 +389,10 @@ fn pdf_pages(bytes: &[u8], deadline: Instant) -> Result<PdfText, String> {
         }
     }
     Ok(PdfText { text: text.trim().to_owned(), pages: pages.len(), read, stop })
+}
+
+fn unreadable_pdf(e: &dyn std::fmt::Display) -> String {
+    tr!(format!("Couldn't read this PDF: {e}"), format!("Não consegui ler este PDF: {e}"), format!("No pude leer este PDF: {e}"))
 }
 
 // ---------- XML mínimo para .docx e .xlsx ----------
@@ -435,13 +537,24 @@ fn zip_entry(archive: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Option
 }
 
 fn open_zip(bytes: &[u8]) -> Result<zip::ZipArchive<Cursor<&[u8]>>, String> {
-    zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| "O arquivo está corrompido ou não é do Office (não abriu como .docx/.xlsx).".to_owned())
+    zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| {
+        tr!(
+            "The file is damaged or isn't an Office file (it didn't open as .docx/.xlsx).",
+            "O arquivo está corrompido ou não é do Office (não abriu como .docx/.xlsx).",
+            "El archivo está dañado o no es de Office (no se abrió como .docx/.xlsx)."
+        )
+        .to_owned()
+    })
 }
 
 /// O texto de um .docx: um parágrafo por linha; nas tabelas, células separadas por tabulação.
 pub fn docx_text(bytes: &[u8]) -> Result<String, String> {
     let mut archive = open_zip(bytes)?;
-    let doc = zip_entry(&mut archive, "word/document.xml").ok_or("Não achei o texto dentro deste .docx.")?;
+    let doc = zip_entry(&mut archive, "word/document.xml").ok_or(tr!(
+        "Couldn't find the text inside this .docx.",
+        "Não achei o texto dentro deste .docx.",
+        "No encontré el texto dentro de este .docx."
+    ))?;
     Ok(docx_xml_text(&doc))
 }
 
@@ -598,7 +711,8 @@ fn sheet_rows(xml_text: &str, shared: &[String], max_rows: usize, cells_left: &m
                     if let Some((col, kind, raw)) = cell.take() {
                         let value = match kind.as_str() {
                             "s" => raw.trim().parse::<usize>().ok().and_then(|i| shared.get(i)).cloned().unwrap_or_default(),
-                            "b" => if raw.trim() == "1" { "VERDADEIRO" } else { "FALSO" }.to_owned(),
+                            "b" if raw.trim() == "1" => tr!("TRUE", "VERDADEIRO", "VERDADERO").to_owned(),
+                            "b" => tr!("FALSE", "FALSO", "FALSO").to_owned(),
                             _ => raw,
                         };
                         let value = value.replace(['\t', '\r', '\n'], " ");
@@ -638,7 +752,11 @@ fn sheet_rows(xml_text: &str, shared: &[String], max_rows: usize, cells_left: &m
 pub fn xlsx_read(bytes: &[u8], only: Option<&str>, max_rows: usize) -> Result<Book, String> {
     let mut archive = open_zip(bytes)?;
     let shared = zip_entry(&mut archive, "xl/sharedStrings.xml").map(|x| shared_strings(&x)).unwrap_or_default();
-    let workbook = zip_entry(&mut archive, "xl/workbook.xml").ok_or("Não achei as planilhas dentro deste .xlsx.")?;
+    let workbook = zip_entry(&mut archive, "xl/workbook.xml").ok_or(tr!(
+        "Couldn't find the sheets inside this .xlsx.",
+        "Não achei as planilhas dentro deste .xlsx.",
+        "No encontré las hojas dentro de este .xlsx."
+    ))?;
     let rels = zip_entry(&mut archive, "xl/_rels/workbook.xml.rels").unwrap_or_default();
     let targets: HashMap<String, String> = xml(&rels)
         .filter_map(|t| match t {
@@ -663,7 +781,14 @@ pub fn xlsx_read(bytes: &[u8], only: Option<&str>, max_rows: usize) -> Result<Bo
     let chosen: Vec<&(String, String)> = match only {
         Some(want) => {
             let found = sheets.iter().find(|s| s.0 == want).or_else(|| sheets.iter().find(|s| s.0.eq_ignore_ascii_case(want)));
-            vec![found.ok_or_else(|| format!("Não achei a planilha \"{want}\". As que existem: {}.", names.join(", ")))?]
+            vec![found.ok_or_else(|| {
+                let names = names.join(", ");
+                tr!(
+                    format!("Couldn't find the sheet \"{want}\". The ones that exist: {names}."),
+                    format!("Não achei a planilha \"{want}\". As que existem: {names}."),
+                    format!("No encontré la hoja \"{want}\". Las que existen: {names}.")
+                )
+            })?]
         }
         None => sheets.iter().collect(),
     };
@@ -688,7 +813,7 @@ pub fn xlsx_read(bytes: &[u8], only: Option<&str>, max_rows: usize) -> Result<Bo
         }
         cut |= sheet.more;
         total += sheet.rows.len();
-        text.push_str(&format!("## Planilha: {name}\n"));
+        text.push_str(&tr!(format!("## Sheet: {name}\n"), format!("## Planilha: {name}\n"), format!("## Hoja: {name}\n")));
         for row in sheet.rows {
             text.push_str(&row.join("\t"));
             text.push('\n');
@@ -751,10 +876,10 @@ mod tests {
         ]);
         let book = xlsx_read(&bytes, None, 100).unwrap();
         assert_eq!(book.sheets, ["Gastos", "Resumo"]);
-        assert_eq!(book.text, "## Planilha: Gastos\nConta\tValor (R$)\nÁgua\t\t89.9\nPago?\tVERDADEIRO\n\n## Planilha: Resumo\n\t42");
+        assert_eq!(book.text, "## Sheet: Gastos\nConta\tValor (R$)\nÁgua\t\t89.9\nPago?\tTRUE\n\n## Sheet: Resumo\n\t42");
         assert_eq!(book.rows, 4);
         let one = xlsx_read(&bytes, Some("resumo"), 100).unwrap();
-        assert_eq!(one.text, "## Planilha: Resumo\n\t42");
+        assert_eq!(one.text, "## Sheet: Resumo\n\t42");
         let cut = xlsx_read(&bytes, Some("Gastos"), 2).unwrap();
         assert!(cut.cut && cut.rows == 2);
         assert!(xlsx_read(&bytes, Some("Nada"), 10).unwrap_err().contains("Gastos, Resumo"));

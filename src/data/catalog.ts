@@ -44,11 +44,11 @@ const findCity =
   'Ache o lugar com geocoding usando só o nome da cidade, sem estado nem país (ex.: name "Campinas", language "pt", count 10, e countryCode "BR" se for no Brasil). Se eu disse o estado, escolha o resultado cujo admin1 é esse estado (SP é São Paulo, MG é Minas Gerais); se houver mais de uma cidade com o nome e eu não disse o estado, pergunte qual é.';
 
 export const mcps: Mcp[] = [
-  // Ferramentas do próprio Doable, servidas como MCP pelo app (`doable --mcp <grupo>`): nada para baixar.
+  // Ferramentas do próprio OpenDoo, servidas como MCP pelo app (`opendoo --mcp <grupo>`): nada para baixar.
   {
     id: "pc-doctor",
     name: "Diagnóstico do PC",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     description: "Lê o processador, a memória, os discos, os programas que abrem com o Windows e o histórico de travamentos. Só lê: não muda nada.",
     tools: ["pc_overview", "pc_startup", "pc_stability"],
@@ -63,7 +63,7 @@ export const mcps: Mcp[] = [
   {
     id: "net-probe",
     name: "Teste de rede",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     description:
       "Confere os adaptadores de rede, o sinal e a faixa do Wi-Fi, o tempo de resposta até a internet, o DNS (o serviço que traduz o nome dos sites) e a velocidade. Só lê: não muda nenhuma configuração.",
@@ -81,7 +81,7 @@ export const mcps: Mcp[] = [
   {
     id: "file-scout",
     name: "Arquivos grandes e duplicados",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     description:
       "Mede as suas pastas, acha cópias comparando o conteúdo e copia ou move arquivos para a Lixeira, sempre com a sua confirmação. Nunca apaga de vez, e não copia as pastas onde os programas guardam senhas e configurações.",
@@ -98,7 +98,7 @@ export const mcps: Mcp[] = [
   {
     id: "doc-reader",
     name: "Leitor de documentos",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     description:
       "Lista e lê PDFs, documentos do Word, planilhas Excel e CSV, extratos do banco no formato OFX (o arquivo de extrato que o site do banco oferece para baixar) e textos em Documentos, Área de Trabalho e Downloads. Em extratos e planilhas, soma os valores de todas as linhas. Só lê.",
@@ -110,7 +110,7 @@ export const mcps: Mcp[] = [
   {
     id: "printer-fix",
     name: "Impressoras",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     description: "Lista as impressoras e a fila de impressão. Limpar uma fila travada só com a sua confirmação.",
     tools: ["printer_list", "printer_queue", "printer_clear_queue"],
@@ -121,7 +121,7 @@ export const mcps: Mcp[] = [
   {
     id: "link-check",
     name: "Conferir link",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     description:
       "Analisa um endereço sem entrar em contato com o site: o nome verdadeiro do site, letras trocadas que imitam outro nome, encurtadores de link e a idade do domínio no registro público. Visitar o site, para ver para onde ele leva e o certificado de segurança, só com a sua confirmação.",
@@ -133,7 +133,7 @@ export const mcps: Mcp[] = [
   {
     id: "calendar",
     name: "Lembretes",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     description: "Cria um arquivo de agenda (.ics) com os lembretes que você confirmar, para abrir no calendário que você já usa: Outlook, Google Agenda ou o do celular.",
     tools: ["calendar_reminder"],
@@ -239,7 +239,7 @@ export const mcps: Mcp[] = [
       kind: "npm",
       package: "@ericthered926/duckduckgo-mcp-server@0.6.0",
       node: 18,
-      // JSON em vez do formato compacto: o Doable desenha os resultados e o modelo lê sem ambiguidade.
+      // JSON em vez do formato compacto: o OpenDoo desenha os resultados e o modelo lê sem ambiguidade.
       env: { DDG_MAX_RESULTS: "5", DDG_MAX_SNIPPET_LENGTH: "300", DDG_OUTPUT_FORMAT: "json", RATE_LIMIT_PER_SECOND: "5", LOG_LEVEL: "error" },
     },
     readOnly: ["duckduckgo_web_search", "duckduckgo_news_search"],
@@ -289,7 +289,7 @@ export const passwordField: InputField = {
   detail: "Digite a senha aqui. Ela não aparece na conversa e não é enviada para a IA.",
   label: "Senha",
   submitLabel: "Conferir com segurança",
-  note: "A senha não sai do seu computador. O Doable calcula um código dela e consulta só os 5 primeiros caracteres no Have I Been Pwned.",
+  note: "A senha não sai do seu computador. O OpenDoo calcula um código dela e consulta só os 5 primeiros caracteres no Have I Been Pwned.",
 };
 
 export const actions: Action[] = [
@@ -301,7 +301,7 @@ export const actions: Action[] = [
       "A IA usa o agenticdisk para achar caches, arquivos temporários e pastas que programas de programação criam e recriam sozinhos. Você vê a lista com o tamanho de cada item, escolhe o que limpar e confirma o texto exato antes de qualquer mudança. Caches e temporários são apagados de vez, sem passar pela Lixeira: o Windows e os programas os recriam quando precisam. Seus arquivos pessoais não são tocados. Esvaziar a Lixeira ou limpar a pasta Downloads só acontece se você escolher.",
     category: "computador",
     icon: "hard-drive",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["agenticdisk"],
     steps: [
@@ -322,7 +322,7 @@ export const actions: Action[] = [
       "A IA monta um plano de desempenho com o agenticdisk: programas que abrem com o Windows, disco quase cheio, configurações que pesam. Você recebe o que mais pesa, em ordem, escolhe o que mudar e vê a prévia antes. Configurações mudadas dá para desfazer. Para só olhar, sem mudar nada, use a ação Analisar meu PC.",
     category: "computador",
     icon: "gauge",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["agenticdisk"],
     steps: [
@@ -343,7 +343,7 @@ export const actions: Action[] = [
       "A IA lê o histórico de telas azuis com o código de cada erro, os desligamentos inesperados, os erros de hardware que o Windows registra e os serviços que falham ao ligar. Ela explica a causa mais provável e o próximo passo, sem mexer em drivers por conta própria. Para programas que fecham sozinhos, use a ação Analisar meu PC.",
     category: "computador",
     icon: "shield-alert",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["agenticdisk"],
     steps: [
@@ -363,7 +363,7 @@ export const actions: Action[] = [
       "A IA lê todos os drivers do computador com o agenticdisk: aparelhos que não funcionam, drivers de programas já desinstalados, a proteção contra drivers vulneráveis e a versão e a data dos drivers de vídeo, rede, áudio e Bluetooth. Para os antigos, ela confere a versão mais nova no site oficial do fabricante. Nada é instalado por ela: você baixa do site oficial.",
     category: "computador",
     icon: "cpu",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["agenticdisk", "web-search", "web-fetch"],
     steps: [
@@ -384,7 +384,7 @@ export const actions: Action[] = [
       "A IA olha a pasta Downloads com a ferramenta oficial de arquivos, agrupa por tipo e propõe uma organização. Nada é movido sem você confirmar cada mudança, e ela só enxerga a pasta Downloads.",
     category: "arquivos",
     icon: "folder-down",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["filesystem"],
     steps: [
@@ -404,7 +404,7 @@ export const actions: Action[] = [
     description: "A IA busca a página com uma ferramenta de leitura da web e resume em português simples: do que se trata, os pontos principais e o que fazer com aquilo.",
     category: "trabalho",
     icon: "newspaper",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["web-fetch"],
     steps: [
@@ -432,7 +432,7 @@ export const actions: Action[] = [
     description: "A IA acha a cidade e consulta o Open-Meteo, um serviço aberto de previsão. Você recebe os próximos dias em linguagem simples e se vale levar guarda-chuva.",
     category: "casa",
     icon: "cloud-sun",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["open-meteo"],
     steps: [
@@ -462,7 +462,7 @@ export const actions: Action[] = [
       "A IA busca no DuckDuckGo, abre as páginas mais confiáveis e responde só com o que leu nelas. No fim, mostra de quais sites veio cada informação, para você conferir. Se as fontes discordarem ou não trouxerem a resposta, ela diz isso em vez de chutar.",
     category: "internet",
     icon: "search",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["web-search", "web-fetch"],
     steps: [
@@ -492,7 +492,7 @@ export const actions: Action[] = [
       "A IA procura a mesma afirmação em veículos de imprensa e em agências de checagem, lê o que encontrou e dá um veredito: confirmada, falsa, enganosa ou não deu para confirmar. Vários sites repetindo a mesma coisa não contam como prova.",
     category: "seguranca",
     icon: "search-check",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["web-search", "web-fetch"],
     steps: [
@@ -522,7 +522,7 @@ export const actions: Action[] = [
     description: "Diga o assunto. A IA busca as notícias recentes, junta as que falam do mesmo fato e mostra as cinco mais importantes, cada uma em uma frase, com o veículo e a data.",
     category: "internet",
     icon: "rss",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["web-search"],
     steps: [
@@ -552,7 +552,7 @@ export const actions: Action[] = [
       "A IA busca a legenda do vídeo e resume os pontos principais na ordem em que aparecem. Em vídeos longos ela avisa até onde o resumo cobre. Só funciona em vídeos que têm legenda, mesmo que automática.",
     category: "trabalho",
     icon: "circle-play",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["web-fetch"],
     steps: [
@@ -582,7 +582,7 @@ export const actions: Action[] = [
       "Diga o produto. A IA lê análises e relatos de quem comprou e conta para quem ele serve, o que tem de bom, do que as pessoas reclamam e quanto costuma custar. Ela não acompanha preço em tempo real: diz de quando é a informação que achou.",
     category: "compras",
     icon: "shopping-cart",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["web-search", "web-fetch"],
     steps: [
@@ -612,7 +612,7 @@ export const actions: Action[] = [
       "Diga o nome ou o site da loja. A IA analisa o endereço sem entrar no site (idade do domínio, nome que imita outra loja), procura reclamações e relatos de clientes e aponta os sinais de alerta. Entrar no site para procurar CNPJ e atendimento só se você aceitar. Ela nunca garante que uma loja é segura: diz o que encontrou e como comprar com menos risco.",
     category: "seguranca",
     icon: "store",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["link-check", "web-search", "web-fetch"],
     steps: [
@@ -644,7 +644,7 @@ export const actions: Action[] = [
       "A IA pesquisa a mensagem, dá preferência ao suporte oficial do fabricante e explica o erro em uma frase. Depois lista os passos para resolver, do mais simples ao mais trabalhoso. Ela não manda baixar programas de conserto nem mexer no Registro do Windows.",
     category: "computador",
     icon: "circle-alert",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["web-search", "web-fetch"],
     steps: [
@@ -674,7 +674,7 @@ export const actions: Action[] = [
     description: "A IA procura receitas que usem principalmente os seus ingredientes, mostra três opções com o tempo de preparo e escreve a melhor passo a passo, como está no site de origem.",
     category: "casa",
     icon: "chef-hat",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["web-search", "web-fetch"],
     steps: [
@@ -704,7 +704,7 @@ export const actions: Action[] = [
       "Diga o destino e os dias. A IA consulta a previsão do tempo, procura o que fazer no lugar e monta o roteiro por período, deixando as atividades ao ar livre para quando não chove. Horários e ingressos mudam, então ela avisa o que conferir antes de ir.",
     category: "viagem",
     icon: "map-pinned",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["open-meteo", "web-search", "web-fetch"],
     steps: [
@@ -735,7 +735,7 @@ export const actions: Action[] = [
       "A IA procura pelo nome em Documentos, na Área de Trabalho e em Downloads com a ferramenta oficial de arquivos, no modo só leitura. Ela vê nomes, tamanhos e datas, não o conteúdo, e não consegue mover nem apagar nada.",
     category: "arquivos",
     icon: "file-search",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["filesystem-leitura"],
     steps: [
@@ -766,7 +766,7 @@ export const actions: Action[] = [
       "A IA usa o agenticdisk para ver o que o Windows coleta e mostra hoje: dados de diagnóstico, identificador de anúncios, histórico de atividades, Bing no menu Iniciar. Ela explica o que cada mudança desliga e o que você perde com ela. Nada muda sem a sua escolha, e dá para desfazer.",
     category: "seguranca",
     icon: "eye-off",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["agenticdisk"],
     steps: [
@@ -786,7 +786,7 @@ export const actions: Action[] = [
       "A IA usa o agenticdisk para listar o que veio instalado de fábrica, os apps que o Windows instala sozinho e os anúncios do menu Iniciar e da tela de bloqueio. Ela diz o que é cada item, você escolhe o que sai, e nada é removido sem a sua confirmação.",
     category: "computador",
     icon: "package-x",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["agenticdisk"],
     steps: [
@@ -807,7 +807,7 @@ export const actions: Action[] = [
       "A IA usa o agenticdisk para conferir se o antivírus e o firewall estão ligados, se há ameaças ativas, programas que se instalaram para abrir sozinhos e proteções desligadas. Ela diz o que foi conferido e o que não deu para conferir, e nunca afirma que o computador está 100% seguro.",
     category: "seguranca",
     icon: "shield-check",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["agenticdisk"],
     steps: [
@@ -829,7 +829,7 @@ export const actions: Action[] = [
       "A IA usa o agenticdisk para olhar gravação em segundo plano, programas que disputam o processador, falta de memória e a idade do driver de vídeo. Ela explica o que mais pesa e você decide o que mudar. Não promete ganho em quadros por segundo.",
     category: "computador",
     icon: "gamepad",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["agenticdisk"],
     steps: [
@@ -849,7 +849,7 @@ export const actions: Action[] = [
       "Cole o caminho de uma pasta ou arquivo. A IA usa o agenticdisk para dizer o que é aquilo, quanto ocupa, há quanto tempo ninguém mexe e se dá para apagar sem quebrar nada. Esta ação só explica: ela não apaga.",
     category: "arquivos",
     icon: "folder-search",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["agenticdisk"],
     steps: [
@@ -873,12 +873,12 @@ export const actions: Action[] = [
   {
     id: "desfazer-mudanca",
     name: "Desfazer uma mudança",
-    summary: "Veja o que o Doable já mudou no Windows e volte atrás.",
+    summary: "Veja o que o OpenDoo já mudou no Windows e volte atrás.",
     description:
       "A IA lista as mudanças que o agenticdisk aplicou neste computador, da mais recente para a mais antiga, e diz quais dá para desfazer. Você escolhe uma e confirma. Configurações voltam ao que eram; arquivos de cache apagados não voltam, porque são recriados sozinhos.",
     category: "computador",
     icon: "undo",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["agenticdisk"],
     steps: [
@@ -886,7 +886,7 @@ export const actions: Action[] = [
       "Mostre cada uma com a data e o que mudou, e diga quais podem ser desfeitas. Pergunte qual eu quero desfazer.",
       "Só chame pc_undo depois que eu escolher. Avise que arquivos de cache apagados não voltam: eles são recriados sozinhos.",
     ],
-    can: ["Ver as mudanças que as ações do Doable fizeram no Windows", "Desfazer o que você confirmar"],
+    can: ["Ver as mudanças que as ações do OpenDoo fizeram no Windows", "Desfazer o que você confirmar"],
     never: [],
     tags: ["desfazer", "voltar", "reverter", "arrependi", "mudança", "restaurar", "histórico"],
   },
@@ -898,7 +898,7 @@ export const actions: Action[] = [
       "Diga para onde vai e em quais dias. A IA consulta a previsão do Open-Meteo para cada dia da viagem e monta a lista por tipo, com quantidades. Se a viagem ainda está longe demais para ter previsão, ela avisa em vez de adivinhar.",
     category: "viagem",
     icon: "luggage",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["open-meteo"],
     steps: [
@@ -929,7 +929,7 @@ export const actions: Action[] = [
       "Diga onde e quando. A IA consulta hora a hora a chuva, a temperatura, o vento, o índice de sol (UV) e a qualidade do ar, e responde se dá para ir, em quais horários e o que levar.",
     category: "casa",
     icon: "sun",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["open-meteo"],
     steps: [
@@ -959,7 +959,7 @@ export const actions: Action[] = [
       "A IA lê o processador, a memória, os discos, os programas que abrem com o Windows, o histórico de travamentos e os programas que fecham sozinhos com erro. Você recebe as três coisas mais importantes, explicadas sem termos técnicos, e o que fazer com cada uma. Esta ação só lê e funciona sem instalar nada: para mudar algo, ela indica a ação certa.",
     category: "computador",
     icon: "monitor",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["pc-doctor"],
     steps: [
@@ -980,7 +980,7 @@ export const actions: Action[] = [
       "A IA mede Downloads, Documentos, Imagens, Vídeos, Músicas e a Área de Trabalho e mostra os maiores arquivos e os instaladores antigos (os arquivos que você baixou para instalar um programa e não precisa mais). Você escolhe o que tirar, e tudo vai para a Lixeira, de onde dá para restaurar. Funciona sem instalar nada. Para caches e arquivos do Windows, use a Faxina segura no disco.",
     category: "arquivos",
     icon: "hard-drive",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["file-scout"],
     steps: [
@@ -1000,7 +1000,7 @@ export const actions: Action[] = [
       "A IA confere o adaptador de rede, testa a resposta da internet e do DNS (o serviço que traduz o nome dos sites, como gov.br, para o endereço do servidor) e mede a velocidade. Em uma frase, ela diz onde parece estar o problema e o que fazer: reiniciar o roteador, trocar o DNS ou ligar para a operadora. Funciona sem instalar nada.",
     category: "internet",
     icon: "wifi",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["net-probe"],
     steps: [
@@ -1020,7 +1020,7 @@ export const actions: Action[] = [
       "A IA lê o sinal do Wi-Fi, a faixa (2,4, 5 ou 6 GHz) e o canal em uso, mede a resposta e a velocidade de verdade e compara com a velocidade que você contrata. Você recebe a causa mais provável e o que testar primeiro: chegar mais perto do roteador, trocar de faixa ou falar com a operadora. Funciona sem instalar nada.",
     category: "internet",
     icon: "router",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["net-probe"],
     steps: [
@@ -1051,7 +1051,7 @@ export const actions: Action[] = [
       "A IA compara o conteúdo dos arquivos, não só o nome, e mostra os grupos de cópias. Você escolhe o que manter. O resto vai para a Lixeira, de onde dá para restaurar. Funciona sem instalar nada.",
     category: "arquivos",
     icon: "copy",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["file-scout"],
     steps: [
@@ -1071,7 +1071,7 @@ export const actions: Action[] = [
       "A IA lê os documentos soltos na pasta Documentos, entende o que cada um é e propõe uma organização em pastas. Nada é movido sem você confirmar, e ela só mexe dentro de Documentos.",
     category: "arquivos",
     icon: "folder-tree",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["doc-reader", "filesystem-documentos"],
     steps: [
@@ -1091,7 +1091,7 @@ export const actions: Action[] = [
     description: "Diga qual planilha (Excel ou CSV). A IA lê os dados, explica o que tem nela, aponta tendências e valores fora do normal, e responde perguntas sobre eles.",
     category: "trabalho",
     icon: "table",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["doc-reader"],
     steps: [
@@ -1120,7 +1120,7 @@ export const actions: Action[] = [
       "A IA procura sinais de golpe no texto (urgência, pedido de PIX, remetente se passando por banco) e analisa os links sem entrar em contato com o site: o nome verdadeiro do site, letras trocadas que imitam um banco ou uma loja, encurtadores e a idade do domínio. Ela nunca diz que algo é 100% seguro: diz o que encontrou e o que você pode conferir.",
     category: "seguranca",
     icon: "shield-alert",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["link-check", "web-search"],
     steps: [
@@ -1148,14 +1148,14 @@ export const actions: Action[] = [
     name: "Ver se minhas senhas vazaram",
     summary: "Confira se uma senha aparece em vazamentos, sem ela sair do seu PC.",
     description:
-      "Você digita a senha numa caixa protegida do Doable. Ela não vai para a IA nem para a internet: o Doable calcula um código dela e consulta só os 5 primeiros caracteres na base do Have I Been Pwned. Se a senha aparecer, a IA explica o que trocar primeiro.",
+      "Você digita a senha numa caixa protegida do OpenDoo. Ela não vai para a IA nem para a internet: o OpenDoo calcula um código dela e consulta só os 5 primeiros caracteres na base do Have I Been Pwned. Se a senha aparecer, a IA explica o que trocar primeiro.",
     category: "seguranca",
     icon: "key-round",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: [],
     steps: [
-      "Use password_check: o Doable pede a senha numa caixa protegida e devolve só quantas vezes ela apareceu. Nunca peça a senha no chat.",
+      "Use password_check: o OpenDoo pede a senha numa caixa protegida e devolve só quantas vezes ela apareceu. Nunca peça a senha no chat.",
       "Explique o resultado e o que fazer, em poucas frases.",
     ],
     can: ["Consultar vazamentos com os 5 primeiros caracteres de um código da senha"],
@@ -1171,7 +1171,7 @@ export const actions: Action[] = [
       "Baixe o extrato ou a fatura do site do banco (em PDF, Excel, CSV ou OFX, o formato de extrato que muitos bancos oferecem). A IA lê o arquivo, separa os gastos por categoria e mostra onde dá para economizar. O arquivo não sai do seu computador; só o texto lido vai para a IA que você conectou.",
     category: "financas",
     icon: "wallet",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["doc-reader"],
     steps: [
@@ -1200,7 +1200,7 @@ export const actions: Action[] = [
       "Diga o que quer comprar. A IA pesquisa o produto na internet, abre as páginas das lojas e compara só os preços que leu nelas, com o endereço de cada oferta para você conferir. Preço que ela não leu numa página não entra na comparação. Preços mudam rápido: confira na loja antes de pagar.",
     category: "compras",
     icon: "tag",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["web-search", "web-fetch"],
     steps: [
@@ -1231,7 +1231,7 @@ export const actions: Action[] = [
       "Diga para onde vai. A IA pesquisa as exigências do destino em fontes oficiais (Itamaraty, consulados, Anvisa) e monta uma lista do que providenciar, com o link de cada fonte. Regras mudam: confira no site oficial antes de viajar.",
     category: "viagem",
     icon: "plane",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["web-search", "web-fetch"],
     steps: [
@@ -1261,7 +1261,7 @@ export const actions: Action[] = [
     description: "A IA vê as impressoras instaladas, se estão conectadas e o que está parado na fila. Se a fila travou, ela pede para limpar, e você confirma antes.",
     category: "computador",
     icon: "printer",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["printer-fix"],
     steps: [
@@ -1281,7 +1281,7 @@ export const actions: Action[] = [
       "Diga para onde copiar: um HD externo, um pen drive ou a pasta do OneDrive ou do Google Drive no computador. A IA confere se o destino está ligado e tem espaço, e copia depois da sua confirmação, pulando o que já está lá igual. Nada é apagado nem movido. Funciona sem instalar nada.",
     category: "casa",
     icon: "images",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["file-scout", "pc-doctor"],
     steps: [
@@ -1312,7 +1312,7 @@ export const actions: Action[] = [
       "A IA lê os boletos e contas em PDF que estão no computador, descobre valor e vencimento e cria lembretes dois dias antes de cada um, num arquivo de agenda que você abre no calendário que já usa.",
     category: "casa",
     icon: "calendar-clock",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["doc-reader", "calendar"],
     steps: [
@@ -1332,7 +1332,7 @@ export const actions: Action[] = [
       "Diga onde está o seu currículo (PDF ou Word) e, se quiser, cole a vaga. A IA lê o currículo e sugere melhorias concretas, com os trechos já reescritos para você copiar. Ela não inventa experiências.",
     category: "trabalho",
     icon: "file-user",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["doc-reader"],
     steps: [
@@ -1361,7 +1361,7 @@ export const actions: Action[] = [
       "Cole o link. A IA analisa o endereço sem entrar em contato com o site: o nome verdadeiro do site por trás do link, letras trocadas que imitam um banco ou uma loja, encurtadores e há quanto tempo o domínio existe. Visitar o site só acontece se você aceitar. Funciona sem instalar nada.",
     category: "seguranca",
     icon: "link",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["link-check"],
     steps: [
@@ -1392,7 +1392,7 @@ export const actions: Action[] = [
       "Diga qual é o boleto (o PDF no computador) ou cole a linha digitável. A IA lê o boleto, confere se o banco e o valor batem com os números da linha digitável, pesquisa o CNPJ de quem recebe e analisa os links sem visitar. Ela nunca paga nada e nunca garante que o boleto é verdadeiro: diz o que encontrou e como confirmar.",
     category: "financas",
     icon: "receipt",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["doc-reader", "web-search", "web-fetch", "link-check"],
     steps: [
@@ -1425,7 +1425,7 @@ export const actions: Action[] = [
       "Diga a operadora e a velocidade contratada. A IA mede a velocidade três vezes, confere a regra da Anatel sobre a velocidade mínima e diz se a operadora está abaixo dela. Se estiver, ela escreve a reclamação para você mandar à operadora e, se não resolver, à Anatel. A medição é deste computador: no Wi-Fi ela sai menor que no cabo.",
     category: "internet",
     icon: "gauge",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["net-probe", "web-search", "web-fetch"],
     steps: [
@@ -1456,7 +1456,7 @@ export const actions: Action[] = [
       "Diga qual é o contrato (PDF ou Word no computador). A IA lê e explica em português simples o que ele diz: quanto e quando você paga, por quanto tempo vale, se renova sozinho, quanto custa sair e o que merece atenção. Não é um parecer de advogado: para valores altos, procure um advogado, o Procon ou a Defensoria Pública.",
     category: "casa",
     icon: "file-text",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["doc-reader"],
     steps: [
@@ -1487,7 +1487,7 @@ export const actions: Action[] = [
       "Diga o nome do programa. A IA confere se ele está instalado, quem fez e quando foi instalado, pesquisa para que ele serve e diz se dá para desinstalar sem problema. Esta ação só explica: ela diz como desinstalar, mas não desinstala nada.",
     category: "computador",
     icon: "package-x",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["agenticdisk", "web-search", "web-fetch"],
     steps: [
@@ -1517,7 +1517,7 @@ export const actions: Action[] = [
       "Diga o jogo ou o programa. A IA lê o processador, a memória, o espaço livre e a versão do Windows deste computador, pesquisa os requisitos mínimos e recomendados no site oficial e compara item por item, inclusive a placa de vídeo.",
     category: "computador",
     icon: "gamepad",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["pc-doctor", "web-search", "web-fetch"],
     steps: [
@@ -1548,7 +1548,7 @@ export const actions: Action[] = [
       "Diga o estado, o final da placa e a validade da CNH. A IA procura o calendário do IPVA e do licenciamento no site oficial do seu estado e cria lembretes no calendário que você já usa, com aviso antes. As datas mudam um pouco a cada ano: o lembrete diz onde conferir.",
     category: "casa",
     icon: "car",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["web-search", "web-fetch", "calendar"],
     steps: [
@@ -1579,7 +1579,7 @@ export const actions: Action[] = [
       "Diga para onde copiar. A IA mede as suas pastas pessoais, confere se o HD externo está ligado e tem espaço, e copia o que você escolher, depois da sua confirmação. Ela também lembra o que não fica nessas pastas, como os favoritos do navegador. Nada é apagado nem movido. Funciona sem instalar nada.",
     category: "computador",
     icon: "archive",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["file-scout", "pc-doctor"],
     steps: [
@@ -1611,7 +1611,7 @@ export const actions: Action[] = [
       "Baixe dois ou três extratos ou faturas do cartão dos últimos meses. A IA acha as cobranças que se repetem (streaming, aplicativos, academia, armazenamento na nuvem), soma quanto você gasta por mês e por ano e aponta as que talvez você não use. Cancelar fica com você.",
     category: "financas",
     icon: "repeat",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["doc-reader"],
     steps: [
@@ -1642,7 +1642,7 @@ export const actions: Action[] = [
       "Diga a cidade. A IA consulta o Open-Meteo hora a hora e avisa se vem chuva forte, trovoada ou rajadas de vento nas próximas 48 horas, em que horários e o que fazer. É uma previsão, não um alerta oficial: para os alertas da Defesa Civil, mande o seu CEP por SMS para 40199.",
     category: "casa",
     icon: "cloud-lightning",
-    publisher: "Doable",
+    publisher: "OpenDoo",
     verified: true,
     mcps: ["open-meteo"],
     steps: [
@@ -1741,13 +1741,13 @@ export const collectionById = new Map(collections.map(c => [c.id, c]));
 /**
  * As ações que a Loja mostra primeiro, em "Recomendadas": os pedidos mais comuns de quem usa um computador em casa
  * (PC lento, disco cheio, internet, link suspeito, senha, contas). Primeiro as que rodam só com as ferramentas do
- * próprio Doable, sem o Node.js que a maioria das pessoas não tem; as que precisam dele vêm no fim.
+ * próprio OpenDoo, sem o Node.js que a maioria das pessoas não tem; as que precisam dele vêm no fim.
  */
 export const recommendedIds = ["analisar-pc", "liberar-espaco", "diagnosticar-internet", "conferir-link", "senha-vazada", "contas-casa", "golpe", "previsao-tempo"];
 export const recommendedActions: Action[] = recommendedIds.map(id => actionById.get(id)).filter((a): a is Action => Boolean(a));
 
 /**
- * Ordem do marketplace: primeiro o que só o Doable faz no seu computador (disco, Windows, arquivos), depois o que
+ * Ordem do marketplace: primeiro o que só o OpenDoo faz no seu computador (disco, Windows, arquivos), depois o que
  * usa serviços com dados próprios (clima, leitura de páginas) e, por último, a busca genérica na internet. Uma ação
  * fica no nível do MCP mais genérico que ela usa.
  */
@@ -1767,7 +1767,7 @@ const mcpTier: Record<string, number> = {
   "web-fetch": 2,
   "web-search": 3,
 };
-// As que rodam só com as ferramentas do Doable vêm antes das que precisam do Node.js, dentro do mesmo nível.
+// As que rodam só com as ferramentas do OpenDoo vêm antes das que precisam do Node.js, dentro do mesmo nível.
 const leading = [
   "analisar-pc",
   "liberar-espaco",

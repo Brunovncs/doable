@@ -1,4 +1,4 @@
-//! Os processos que o Doable abre (agentes, MCPs e as perguntas rápidas a eles): sem janela de console, e
+//! Os processos que o OpenDoo abre (agentes, MCPs e as perguntas rápidas a eles): sem janela de console, e
 //! encerrados junto com tudo o que abriram.
 
 use std::{
@@ -66,7 +66,7 @@ pub fn run_attached(mut cmd: std::process::Command) -> std::io::Result<i32> {
     Ok(child.wait()?.code().unwrap_or(1))
 }
 
-/// `CREATE_NO_WINDOW`: um CLI aberto pelo Doable não mostra janela de console.
+/// `CREATE_NO_WINDOW`: um CLI aberto pelo OpenDoo não mostra janela de console.
 pub const NO_WINDOW: u32 = 0x0800_0000;
 
 /// Sem janela, e o processo morre se o `Child` sair de escopo.
@@ -81,7 +81,7 @@ pub fn hidden(cmd: &mut Command) -> &mut Command {
 /// escopo encerra a árvore inteira.
 ///
 /// No Windows cada árvore fica num job object só dela, com `KILL_ON_JOB_CLOSE`: encerrar não depende do PID (que o
-/// Windows reaproveita) nem de abrir o `taskkill`, e o job fecha sozinho quando o Doable acaba de qualquer jeito (o
+/// Windows reaproveita) nem de abrir o `taskkill`, e o job fecha sozinho quando o OpenDoo acaba de qualquer jeito (o
 /// updater encerra o processo para instalar a versão nova, e o instalador fecha o app à força). Sem isso o node de
 /// um MCP ficaria rodando sozinho e prenderia os arquivos da pasta de dados.
 pub struct Tree {
@@ -145,7 +145,7 @@ mod job {
     };
 
     pub struct Job(pub(super) HANDLE);
-    // O handle é só do Doable, e o Windows aceita usá-lo de qualquer thread.
+    // O handle é só do OpenDoo, e o Windows aceita usá-lo de qualquer thread.
     unsafe impl Send for Job {}
     unsafe impl Sync for Job {}
 

@@ -1,4 +1,5 @@
 import type { InputField, Tone } from "@/data/types";
+import { texts } from "@/i18n";
 import { uid } from "@/lib/uid";
 import type { MessageEvent } from "@/state/messageMachine";
 import type { RunPatch } from "@/state/reducer";
@@ -6,6 +7,12 @@ import { isActive } from "@/state/runMachine";
 import { onStoreChange, store } from "@/state/storeRef";
 import type { ApprovalMessage, ApprovalScope, RunMessage, RunStats, RunTrust } from "@/state/types";
 import { cancelAgentRun, cancelChat } from "./bridge";
+
+const t = texts({
+  en: { stopped: "All right, I stopped here. Whenever you want, just run it again." },
+  "pt-BR": { stopped: "Tudo bem, parei por aqui. Quando quiser, é só rodar de novo." },
+  es: { stopped: "Está bien, me detuve aquí. Cuando quieras, solo vuelve a ejecutarla." },
+});
 
 /**
  * O que os dois motores ao vivo (a IA local em runner.ts e o agente instalado em agentRunner.ts) dividem: o controle
@@ -188,6 +195,6 @@ export async function askText(control: Control, field: InputField): Promise<stri
   if (!alive(control)) return null;
   const text = answer?.shown.trim().slice(0, MAX_INPUT_TEXT);
   if (text) return text;
-  append(control.runId, { id: uid("agent"), kind: "agent", text: "Tudo bem, parei por aqui. Quando quiser, é só rodar de novo." });
+  append(control.runId, { id: uid("agent"), kind: "agent", text: t().stopped });
   return null;
 }

@@ -1,19 +1,20 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Doable",
-  "version": "0.3.0",
-  "identifier": "app.doable.desktop",
-  "mainBinaryName": "Doable",
+  "productName": "OpenDoo",
+  "version": "0.4.0",
+  "identifier": "app.opendoo.desktop",
+  "mainBinaryName": "OpenDoo",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://127.0.0.1:1420",
     "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build"
+    "beforeBuildCommand": "npm run build",
+    "beforeBundleCommand": "npm run installer:art"
   },
   "app": {
     "windows": [
       {
-        "title": "Doable",
+        "title": "OpenDoo",
         "width": 1280,
         "height": 820,
         "minWidth": 420,
@@ -64,23 +65,25 @@
       "icons/icon.ico"
     ],
     "createUpdaterArtifacts": true,
-    "publisher": "Doable",
+    "publisher": "OpenDoo",
     "shortDescription": "Make AI actually do things",
     "windows": {
       "nsis": {
         "installMode": "perMachine",
         "template": "windows/installer.nsi",
         "languages": [
+          "English",
           "PortugueseBR",
-          "English"
+          "Spanish"
         ],
         "customLanguageFiles": {
+          "English": "windows/English.nsh",
           "PortugueseBR": "windows/PortugueseBR.nsh",
-          "English": "windows/English.nsh"
+          "Spanish": "windows/Spanish.nsh"
         },
         "displayLanguageSelector": false,
         "installerIcon": "icons/icon.ico",
-        "sidebarImage": "windows/sidebar.bmp"
+        "installerHooks": "windows/opendoo-ui.nsh"
       }
     }
   },
@@ -88,7 +91,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDM2Mjg2NTU0MjNEN0NFNDMKUldSRHp0Y2pWR1VvTmk1UjlUaTlBdElybFdKU1JVTEp2L0haZ3J5UC9DSTE5ZHQrOHhVaWtoQ00K",
       "endpoints": [
-        "https://github.com/Brunovncs/doable-releases/releases/latest/download/latest.json"
+        "https://github.com/Brunovncs/opendoo-releases/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

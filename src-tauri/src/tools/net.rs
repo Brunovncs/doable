@@ -12,7 +12,7 @@ const DOWN_BYTES: usize = 6_000_000;
 const UP_BYTES: usize = 1_250_000;
 
 fn client() -> Result<reqwest::Client, String> {
-    super::http().user_agent(concat!("Doable/", env!("CARGO_PKG_VERSION"))).timeout(Duration::from_secs(45)).build().map_err(|e| e.to_string())
+    super::http().user_agent(concat!("OpenDoo/", env!("CARGO_PKG_VERSION"))).timeout(Duration::from_secs(45)).build().map_err(|e| e.to_string())
 }
 
 /// O tempo que a Cloudflare levou do lado dela (`server-timing: cfSpeedEdge;dur=3, cfSpeedWorker;dur=31`), somado,
@@ -59,7 +59,9 @@ fn mbps(bytes: usize, elapsed: Duration) -> f64 {
 async fn measure() -> Result<Value, String> {
     let client = client()?;
     // A primeira abre a conexão (DNS, TLS) e não conta. As outras reaproveitam a mesma conexão.
-    let first = client.get(format!("{BASE}/__down?bytes=0")).send().await.map_err(|e| format!("Não consegui falar com a Cloudflare: {e}"))?;
+    let first = client.get(format!("{BASE}/__down?bytes=0")).send().await.map_err(|e| {
+        tr!(format!("Couldn't reach Cloudflare: {e}"), format!("Não consegui falar com a Cloudflare: {e}"), format!("No pude comunicarme con Cloudflare: {e}"))
+    })?;
     // O código do datacenter que respondeu, como "GRU" (São Paulo).
     let place = ["colo", "cf-meta-colo"].iter().find_map(|h| first.headers().get(*h)?.to_str().ok().map(|c| format!("datacenter {c}"))).unwrap_or_default();
     let mut pings = vec![];
@@ -81,7 +83,11 @@ async fn measure() -> Result<Value, String> {
     let down_bytes: usize = down.iter().filter_map(|r| r.as_ref().ok()).sum();
     if down_bytes == 0 {
         let reason = down.into_iter().find_map(Result::err).unwrap_or_default();
-        return Err(format!("O download de teste falhou: {reason}"));
+        return Err(tr!(
+            format!("The test download failed: {reason}"),
+            format!("O download de teste falhou: {reason}"),
+            format!("La descarga de prueba falló: {reason}")
+        ));
     }
 
     let t = Instant::now();
@@ -98,10 +104,14 @@ async fn measure() -> Result<Value, String> {
         "baixado_mb": round(down_bytes as f64 / 1_000_000.0),
         "enviado_mb": round(up_bytes as f64 / 1_000_000.0),
         "conexoes_simultaneas": STREAMS,
-        "servidor": "medido pela Cloudflare (speed.cloudflare.com)",
+        "servidor": tr!("measured by Cloudflare (speed.cloudflare.com)", "medido pela Cloudflare (speed.cloudflare.com)", "medido por Cloudflare (speed.cloudflare.com)"),
         "local_do_servidor": (!place.is_empty()).then_some(place),
         "falhas": down.iter().chain(up.iter()).filter(|r| r.is_err()).count(),
-        "observacao": "Mede a internet deste computador agora, incluindo o Wi-Fi. Outros aparelhos usando a rede ao mesmo tempo puxam o resultado para baixo.",
+        "observacao": tr!(
+            "Measures this computer's internet right now, including the Wi-Fi. Other devices using the network at the same time pull the result down.",
+            "Mede a internet deste computador agora, incluindo o Wi-Fi. Outros aparelhos usando a rede ao mesmo tempo puxam o resultado para baixo.",
+            "Mide la internet de esta computadora ahora, incluido el Wi-Fi. Otros aparatos que usen la red al mismo tiempo bajan el resultado."
+        ),
     }))
 }
 
@@ -145,12 +155,12 @@ fn mbps_value(text: &str) -> Option<f64> {
     text.trim().replace(',', ".").parse::<f64>().ok().filter(|n| n.is_finite())
 }
 
-/// "5 GHz", "2,4 GHz", "2.4GHz" → o texto em português ("2,4 GHz").
+/// "5 GHz", "2,4 GHz", "2.4GHz" → o texto no idioma do app ("2.4 GHz", "2,4 GHz").
 fn band(text: &str) -> Option<String> {
     let lower = text.trim().to_lowercase();
     let number = lower.strip_suffix("ghz")?.trim().replace(',', ".");
     let ghz: f64 = number.parse().ok()?;
-    (ghz > 0.0).then(|| format!("{} GHz", number.trim_end_matches(".0")).replace('.', ","))
+    (ghz > 0.0).then(|| format!("{} GHz", number.trim_end_matches(".0")).replace('.', tr!(".", ",", ",")))
 }
 
 /// O texto do `netsh wlan show interfaces`. Os rótulos vêm traduzidos ("Signal" ou "Sinal", "Channel" ou "Canal"),
@@ -221,23 +231,26 @@ fn generation(radio: &str, band: Option<&str>) -> Option<&'static str> {
         "ax" => "Wi-Fi 6",
         "ac" => "Wi-Fi 5",
         "n" => "Wi-Fi 4",
-        "g" | "a" | "b" => "Wi-Fi antigo (anterior ao Wi-Fi 4)",
+        "g" | "a" | "b" => tr!("Old Wi-Fi (before Wi-Fi 4)", "Wi-Fi antigo (anterior ao Wi-Fi 4)", "Wi-Fi antiguo (anterior a Wi-Fi 4)"),
         _ => return None,
     })
 }
 
 fn signal_words(pct: u32) -> &'static str {
     match pct {
-        80.. => "excelente",
-        60..=79 => "bom",
-        40..=59 => "razoável",
-        _ => "fraco",
+        80.. => tr!("excellent", "excelente", "excelente"),
+        60..=79 => tr!("good", "bom", "bueno"),
+        40..=59 => tr!("fair", "razoável", "regular"),
+        _ => tr!("weak", "fraco", "débil"),
     }
 }
 
 fn wifi_json(w: &Wifi) -> Value {
     // Sem a linha de faixa (Windows antigo), o canal diz: até 14 é 2,4 GHz. Acima pode ser 5 ou 6 GHz.
-    let band = w.band.clone().or_else(|| w.channel.map(|c| if c <= 14 { "2,4 GHz".into() } else { "5 GHz (ou 6 GHz)".into() }));
+    let band = w.band.clone().or_else(|| {
+        w.channel
+            .map(|c| if c <= 14 { tr!("2.4 GHz", "2,4 GHz", "2,4 GHz").into() } else { tr!("5 GHz (or 6 GHz)", "5 GHz (ou 6 GHz)", "5 GHz (o 6 GHz)").into() })
+    });
     json!({
         "adaptador": w.adapter,
         "descricao": w.description,
@@ -265,13 +278,15 @@ fn netsh_wlan() -> Result<String, String> {
         .raw_arg(r"chcp 65001 >nul & %SystemRoot%\System32\netsh.exe wlan show interfaces")
         .creation_flags(crate::process::NO_WINDOW)
         .output()
-        .map_err(|e| format!("Não consegui consultar o Wi-Fi: {e}"))?;
+        .map_err(|e| {
+            tr!(format!("Couldn't check the Wi-Fi: {e}"), format!("Não consegui consultar o Wi-Fi: {e}"), format!("No pude consultar el Wi-Fi: {e}"))
+        })?;
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 #[cfg(not(windows))]
 fn netsh_wlan() -> Result<String, String> {
-    Err("Disponível só no Windows nesta versão.".into())
+    Err(tr!("Only available on Windows in this version.", "Disponível só no Windows nesta versão.", "Disponible solo en Windows en esta versión.").into())
 }
 
 pub fn wifi() -> Result<Value, String> {
@@ -280,11 +295,23 @@ pub fn wifi() -> Result<Value, String> {
     if list.is_empty() {
         let lower = plain(&text);
         let reason = if lower.contains("location") || lower.contains("localizacao") || (lower.contains("local") && lower.contains("permiss")) {
-            "O Windows só mostra os dados do Wi-Fi com a permissão de localização ligada (Configurações > Privacidade e segurança > Localização)."
+            tr!(
+                "Windows only shows the Wi-Fi details with location permission turned on (Settings > Privacy & security > Location).",
+                "O Windows só mostra os dados do Wi-Fi com a permissão de localização ligada (Configurações > Privacidade e segurança > Localização).",
+                "Windows solo muestra los datos del Wi-Fi con el permiso de ubicación activado (Configuración > Privacidad y seguridad > Ubicación)."
+            )
         } else if lower.contains("wlansvc") {
-            "O serviço de Wi-Fi do Windows (Configuração Automática de WLAN) está parado. Quase sempre isso quer dizer que o computador não tem adaptador Wi-Fi e usa cabo de rede."
+            tr!(
+                "The Windows Wi-Fi service (WLAN AutoConfig) is stopped. This almost always means the computer has no Wi-Fi adapter and uses a network cable.",
+                "O serviço de Wi-Fi do Windows (Configuração Automática de WLAN) está parado. Quase sempre isso quer dizer que o computador não tem adaptador Wi-Fi e usa cabo de rede.",
+                "El servicio de Wi-Fi de Windows (Configuración automática de WLAN) está detenido. Casi siempre significa que la computadora no tiene adaptador Wi-Fi y usa cable de red."
+            )
         } else {
-            "Este computador não tem adaptador Wi-Fi, ou ele está desligado ou desativado. Se ele usa cabo de rede, isso é normal."
+            tr!(
+                "This computer has no Wi-Fi adapter, or it is turned off or disabled. If it uses a network cable, that's normal.",
+                "Este computador não tem adaptador Wi-Fi, ou ele está desligado ou desativado. Se ele usa cabo de rede, isso é normal.",
+                "Esta computadora no tiene adaptador Wi-Fi, o está apagado o desactivado. Si usa cable de red, es normal."
+            )
         };
         let said = text
             .lines()
@@ -295,11 +322,21 @@ pub fn wifi() -> Result<Value, String> {
     }
     let connected = list.iter().any(|w| w.connected);
     let note = match list.iter().find(|w| w.connected).and_then(|w| w.signal) {
-        Some(pct) if pct < 40 => "O sinal está fraco: chegar mais perto do roteador ou tirar obstáculos (paredes, espelhos, micro-ondas) costuma ajudar.",
-        Some(_) => {
-            "A velocidade de recepção e transmissão é a do link entre o computador e o roteador, não a da internet; para a internet, há o teste de velocidade."
-        }
-        None if !connected => "O Wi-Fi está ligado, mas não conectado a nenhuma rede.",
+        Some(pct) if pct < 40 => tr!(
+            "The signal is weak: moving closer to the router or removing obstacles (walls, mirrors, microwaves) usually helps.",
+            "O sinal está fraco: chegar mais perto do roteador ou tirar obstáculos (paredes, espelhos, micro-ondas) costuma ajudar.",
+            "La señal está débil: acercarte al router o quitar obstáculos (paredes, espejos, microondas) suele ayudar."
+        ),
+        Some(_) => tr!(
+            "The receive and transmit speed is that of the link between the computer and the router, not the internet's; for the internet, there's the speed test.",
+            "A velocidade de recepção e transmissão é a do link entre o computador e o roteador, não a da internet; para a internet, há o teste de velocidade.",
+            "La velocidad de recepción y transmisión es la del enlace entre la computadora y el router, no la de internet; para internet, está la prueba de velocidad."
+        ),
+        None if !connected => tr!(
+            "The Wi-Fi is on, but not connected to any network.",
+            "O Wi-Fi está ligado, mas não conectado a nenhuma rede.",
+            "El Wi-Fi está encendido, pero no conectado a ninguna red."
+        ),
         None => "",
     };
     Ok(json!({ "tem_wifi": true, "conectado": connected, "interfaces": list.iter().map(wifi_json).collect::<Vec<_>>(), "observacao": note }))
@@ -395,18 +432,18 @@ Há 2 interfaces no sistema:
         assert_eq!(w.ssid.as_deref(), Some("Vivo-Fibra-2.4G"));
         assert_eq!(w.description.as_deref(), Some("Realtek RTL8821CE 802.11ac PCIe Adapter"));
         assert_eq!((w.signal, w.channel), (Some(35), Some(6)));
-        assert_eq!(w.band.as_deref(), Some("2,4 GHz"));
+        assert_eq!(w.band.as_deref(), Some("2.4 GHz"));
         assert_eq!(w.radio.as_deref(), Some("802.11n"));
         assert_eq!((w.receive_mbps, w.transmit_mbps), (Some(72.2), Some(65.0)));
         assert_eq!(w.authentication.as_deref(), Some("WPA2-Personal"));
-        assert_eq!(wifi_json(w)["sinal"], "fraco");
+        assert_eq!(wifi_json(w)["sinal"], "weak");
         assert!(!pt[1].connected && pt[1].ssid.is_none());
 
         // Acentos estragados pela página de código e sem a linha de faixa: o formato dos valores basta.
         let mangled = "    Nome : Wi-Fi\n    SSID : Rede\n    Tipo de r�dio : 802.11ac\n    Canal : 149\n    Taxa de recep��o (Mbps) : 433\n    Taxa de transmiss�o (Mbps) : 390\n    Sinal : 80%\n";
         let w = &parse_wlan(mangled)[0];
         assert_eq!((w.receive_mbps, w.transmit_mbps, w.signal), (Some(433.0), Some(390.0), Some(80)));
-        assert_eq!(wifi_json(w)["faixa"], "5 GHz (ou 6 GHz)");
+        assert_eq!(wifi_json(w)["faixa"], "5 GHz (or 6 GHz)");
         assert_eq!(wifi_json(w)["geracao"], "Wi-Fi 5");
         assert!(parse_wlan("There is no wireless interface on the system.\n").is_empty());
     }

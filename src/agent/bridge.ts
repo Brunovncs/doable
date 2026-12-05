@@ -4,7 +4,7 @@ import type { CloudProvider, LocalRuntimeId } from "@/data/connections";
 import type { BuiltinGroup } from "@/data/types";
 import type { ChatMessage } from "@/state/types";
 
-/** O Doable só roda no app desktop: no navegador (o preview do Vite) a tela pede para abrir o app. */
+/** O OpenDoo só roda no app desktop: no navegador (o preview do Vite) a tela pede para abrir o app. */
 export const desktop = isTauri();
 
 export interface LocalModel {
@@ -122,7 +122,7 @@ export interface McpCallResult {
   isError?: boolean;
 }
 
-/** O que o Rust precisa para rodar um MCP: um pacote do npm (com a versão mínima do Node) ou um grupo embutido no Doable. */
+/** O que o Rust precisa para rodar um MCP: um pacote do npm (com a versão mínima do Node) ou um grupo embutido no OpenDoo. */
 export interface McpSpec {
   id: string;
   builtin?: BuiltinGroup;
@@ -158,7 +158,7 @@ export type OpenRouterSignInEvent = { type: "url"; url: string } | { type: "exch
 
 /**
  * Login do OpenRouter no navegador (PKCE): o OpenRouter devolve uma chave da conta da pessoa, guardada no cofre.
- * Cancelado, falha com o texto "cancelado".
+ * Cancelado, falha com o texto "cancelado" (confira com `isCancelled`).
  */
 export function openRouterSignIn(onEvent: (event: OpenRouterSignInEvent) => void) {
   const channel = new Channel<OpenRouterSignInEvent>();
@@ -230,7 +230,7 @@ export interface AgentFound {
   id: AgentId;
   path: string | null;
   version: string | null;
-  /** A cópia que o Doable instalou (dá para atualizar e remover). */
+  /** A cópia que o OpenDoo instalou (dá para atualizar e remover). */
   managed: boolean;
 }
 
@@ -293,7 +293,7 @@ export interface AgentOutcome {
   ms: number;
 }
 
-/** Instalar pelo Doable (src-tauri/src/agent_install.rs). */
+/** Instalar pelo OpenDoo (src-tauri/src/agent_install.rs). */
 export type InstallEvent =
   | { phase: "resolving" }
   | { phase: "downloading"; version: string; received: number; total: number | null }
@@ -351,3 +351,6 @@ export function openLink(url: string) {
 
 /** Mensagem de erro do Rust (string) ou de qualquer outra coisa, em texto. */
 export const errorText = (error: unknown): string => (typeof error === "string" ? error : error instanceof Error ? error.message : (JSON.stringify(error) ?? String(error)));
+
+/** O erro que o Rust devolve quando a pessoa cancela ("cancelado"), aceito também em inglês caso ele siga o idioma do app. */
+export const isCancelled = (text: string): boolean => /^(cancelado|cancell?ed)$/i.test(text.trim());

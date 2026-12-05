@@ -5,6 +5,7 @@ import { agentById, agentName } from "@/data/agents";
 import { actionById } from "@/data/catalog";
 import { byokProviders, type ByokProvider } from "@/data/connections";
 import { agentPrompt, buildPrompt } from "@/data/prompt";
+import { texts } from "@/i18n";
 import { navigate } from "@/lib/router";
 import { uid } from "@/lib/uid";
 import { isReady } from "./connection";
@@ -14,6 +15,51 @@ import { store } from "./storeRef";
 import type { ChatMessage, Connection, Run, RunEngine, RunMessage } from "./types";
 
 type Body = Pick<Run, "messages"> & RunEngine;
+
+const t = texts({
+  en: {
+    notStarted: "Didn't start",
+    seeOptions: "See the options",
+    agentGone: "This AI left OpenDoo",
+    agentGoneDetail: "The conversation started with an AI that OpenDoo no longer offers. Start a new conversation to continue.",
+    agentOff: (name: string) => `${name} isn't connected`,
+    agentOffDetail: (name: string) => `This conversation started with ${name}. Connect it again to continue, or start a new conversation with your current AI.`,
+    localOff: "Local AI isn't ready",
+    localOffDetail: "This conversation started with local AI, which has no model chosen. Choose a model to continue.",
+    openrouterOff: "OpenRouter was disconnected",
+    openrouterOffDetail: "This conversation started with your OpenRouter account. Connect it again to continue, or start a new conversation with your current AI.",
+    keyGone: (label: string) => `The ${label} API key is no longer in OpenDoo`,
+    keyGoneDetail: (label: string) => `This conversation started with your ${label} API key, which was removed. Add the key again to continue, or start a new conversation with your current AI.`,
+  },
+  "pt-BR": {
+    notStarted: "Não começou",
+    seeOptions: "Ver as opções",
+    agentGone: "Esta IA saiu do OpenDoo",
+    agentGoneDetail: "A conversa começou com uma IA que o OpenDoo não oferece mais. Comece uma conversa nova para continuar.",
+    agentOff: (name: string) => `O ${name} não está conectado`,
+    agentOffDetail: (name: string) => `Esta conversa começou com o ${name}. Conecte ele de novo para continuar, ou comece uma conversa nova com a IA de agora.`,
+    localOff: "A IA local não está pronta",
+    localOffDetail: "Esta conversa começou com a IA local, que está sem modelo escolhido. Escolha um modelo para continuar.",
+    openrouterOff: "O OpenRouter foi desconectado",
+    openrouterOffDetail: "Esta conversa começou com a sua conta do OpenRouter. Conecte ela de novo para continuar, ou comece uma conversa nova com a IA de agora.",
+    keyGone: (label: string) => `A chave de API ${label} não está mais no OpenDoo`,
+    keyGoneDetail: (label: string) => `Esta conversa começou com a sua chave de API ${label}, que foi removida. Coloque a chave de novo para continuar, ou comece uma conversa nova com a IA de agora.`,
+  },
+  es: {
+    notStarted: "No empezó",
+    seeOptions: "Ver las opciones",
+    agentGone: "Esta IA ya no está en OpenDoo",
+    agentGoneDetail: "La conversación empezó con una IA que OpenDoo ya no ofrece. Empieza una conversación nueva para continuar.",
+    agentOff: (name: string) => `${name} no está conectado`,
+    agentOffDetail: (name: string) => `Esta conversación empezó con ${name}. Conéctalo de nuevo para continuar, o empieza una conversación nueva con la IA actual.`,
+    localOff: "La IA local no está lista",
+    localOffDetail: "Esta conversación empezó con la IA local, que no tiene un modelo elegido. Elige un modelo para continuar.",
+    openrouterOff: "OpenRouter se desconectó",
+    openrouterOffDetail: "Esta conversación empezó con tu cuenta de OpenRouter. Conéctala de nuevo para continuar, o empieza una conversación nueva con la IA actual.",
+    keyGone: (label: string) => `La clave de API de ${label} ya no está en OpenDoo`,
+    keyGoneDetail: (label: string) => `Esta conversación empezó con tu clave de API de ${label}, que se eliminó. Pon la clave de nuevo para continuar, o empieza una conversación nueva con la IA actual.`,
+  },
+});
 
 function currentAgent(connection: Connection) {
   const id = connection.external.agent;
@@ -49,7 +95,7 @@ function start(base: Pick<Run, "actionId" | "title">, build: (connection: Connec
     // Sem motor pronto, a execução barrada guarda só a mensagem do limite; o motor registrado é o do modo escolhido.
     dispatch({
       type: "startRun",
-      run: { ...base, id, startedAt, status: "blocked", engine: "local", history: [], via, costNote: "Não começou", messages: [{ id: uid("limit"), kind: "limit", ...check.limit }] },
+      run: { ...base, id, startedAt, status: "blocked", engine: "local", history: [], via, costNote: t().notStarted, messages: [{ id: uid("limit"), kind: "limit", ...check.limit }] },
     });
   } else {
     const body = build(connection);
@@ -78,7 +124,7 @@ function askAgent(text: string) {
   start({ actionId: null, title }, connection => engineFor(connection, user, () => chatHistory(text), user), { kind: "text", text: chatPrompt(text) });
 }
 
-const unavailable = (title: string, detail: string): Gate => ({ ok: false, limit: { title, detail, cta: "connect", ctaLabel: "Ver as opções" } });
+const unavailable = (title: string, detail: string): Gate => ({ ok: false, limit: { title, detail, cta: "connect", ctaLabel: t().seeOptions } });
 
 /**
  * Quem responde uma mensagem nova é a IA em que a conversa começou, não a escolhida agora: é ela que é conferida, e o
@@ -87,19 +133,19 @@ const unavailable = (title: string, detail: string): Gate => ({ ok: false, limit
 function engineGate(connection: Connection, run: Run): Gate | null {
   switch (run.engine) {
     case "agent": {
-      if (!agentById.has(run.agent.id)) return unavailable("Esta IA saiu do Doable", "A conversa começou com uma IA que o Doable não oferece mais. Comece uma conversa nova para continuar.");
+      if (!agentById.has(run.agent.id)) return unavailable(t().agentGone, t().agentGoneDetail);
       const name = agentName(run.agent.id);
       // A última conferência só vale para a IA escolhida agora. Outra é conferida pelo próprio programa ao rodar, e um erro aparece na conversa.
       if (connection.external.agent === run.agent.id && !connection.external.connected) {
-        return unavailable(`O ${name} não está conectado`, `Esta conversa começou com o ${name}. Conecte ele de novo para continuar, ou comece uma conversa nova com a IA de agora.`);
+        return unavailable(t().agentOff(name), t().agentOffDetail(name));
       }
       return { ok: true };
     }
     case "local":
-      return isReady(connection, "local") ? { ok: true } : unavailable("A IA local não está pronta", "Esta conversa começou com a IA local, que está sem modelo escolhido. Escolha um modelo para continuar.");
+      return isReady(connection, "local") ? { ok: true } : unavailable(t().localOff, t().localOffDetail);
     case "cloud":
       if (run.provider === "openrouter") {
-        if (!connection.openrouter.connected) return unavailable("O OpenRouter foi desconectado", "Esta conversa começou com a sua conta do OpenRouter. Conecte ela de novo para continuar, ou comece uma conversa nova com a IA de agora.");
+        if (!connection.openrouter.connected) return unavailable(t().openrouterOff, t().openrouterOffDetail);
         // O modelo é o da conversa; o teto do mês vale do mesmo jeito.
         return gate({ ...connection, mode: "openrouter", openrouter: { ...connection.openrouter, model: { id: run.model, name: run.model } } });
       }
@@ -114,10 +160,7 @@ async function keyGate(provider: ByokProvider): Promise<Gate> {
     /* sem resposta do cofre: trata como chave ausente */
   }
   const label = byokProviders.find(p => p.value === provider)?.label ?? provider;
-  return unavailable(
-    `A chave de API ${label} não está mais no Doable`,
-    `Esta conversa começou com a sua chave de API ${label}, que foi removida. Coloque a chave de novo para continuar, ou comece uma conversa nova com a IA de agora.`,
-  );
+  return unavailable(t().keyGone(label), t().keyGoneDetail(label));
 }
 
 /** Conversas esperando a resposta do cofre: um segundo envio no meio não vira duas mensagens. */

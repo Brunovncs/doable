@@ -1,15 +1,15 @@
 # Copia para o repositório de releases um release que o workflow criou neste repositório (plano B, sem RELEASES_TOKEN).
 #
-#   pwsh scripts/publish-public.ps1 v0.1.0            cria Brunovncs/doable-releases se faltar e publica a versão
+#   pwsh scripts/publish-public.ps1 v0.1.0            cria Brunovncs/opendoo-releases se faltar e publica a versão
 #   pwsh scripts/publish-public.ps1 v0.1.0 -DryRun    só baixa os arquivos e mostra o latest.json corrigido
 #
-# O código fica em Brunovncs/doable; o repositório de releases só tem um README e os instaladores, e é de lá que as
+# O código fica em Brunovncs/opendoo; o repositório de releases só tem um README e os instaladores, e é de lá que as
 # instalações existentes baixam as atualizações (plugins.updater.endpoints no tauri.conf.json). Com o segredo
 # RELEASES_TOKEN e a variável RELEASES_REPO configurados, o workflow publica direto lá e este script não é necessário.
 param(
     [Parameter(Mandatory)][string]$Tag,
-    [string]$Source = "Brunovncs/doable",
-    [string]$Target = "Brunovncs/doable-releases",
+    [string]$Source = "Brunovncs/opendoo",
+    [string]$Target = "Brunovncs/opendoo-releases",
     [switch]$DryRun
 )
 $ErrorActionPreference = "Stop"
@@ -17,7 +17,7 @@ $ErrorActionPreference = "Stop"
 function Step($text) { Write-Host "`n== $text" -ForegroundColor Cyan }
 
 Step "Arquivos do release $Tag em $Source"
-$dir = Join-Path ([IO.Path]::GetTempPath()) "doable-release-$Tag"
+$dir = Join-Path ([IO.Path]::GetTempPath()) "opendoo-release-$Tag"
 if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
 gh release download $Tag --repo $Source --dir $dir
 if ($LASTEXITCODE -ne 0) { throw "Não achei o release $Tag em $Source. O workflow Release terminou?" }
@@ -48,12 +48,12 @@ if ($DryRun) {
 Step "Repositório público $Target"
 gh repo view $Target --json url --jq .url 2>$null
 if ($LASTEXITCODE -ne 0) {
-    gh repo create $Target --public --description "Instaladores e atualizações do Doable. Código-fonte: github.com/Brunovncs/doable" --disable-wiki --disable-issues --add-readme
+    gh repo create $Target --public --description "Instaladores e atualizações do OpenDoo. Código-fonte: github.com/Brunovncs/opendoo" --disable-wiki --disable-issues --add-readme
     if ($LASTEXITCODE -ne 0) { throw "Não consegui criar $Target." }
     $readme = @"
-# Doable
+# OpenDoo
 
-Windows installers for Doable. [Download the latest](https://github.com/$Target/releases/latest).
+Windows installers for OpenDoo. [Download the latest](https://github.com/$Target/releases/latest).
 
 The app updates itself from here. If SmartScreen warns, click More info, then Run anyway.
 "@
@@ -68,11 +68,11 @@ if ($LASTEXITCODE -eq 0) { throw "$Target já tem o release $Tag. Apague-o antes
 $notes = gh release view $Tag --repo $Source --json body --jq .body
 $notesFile = Join-Path $dir "notes.md"
 Set-Content $notesFile $notes -Encoding utf8NoBOM
-gh release create $Tag --repo $Target --title "Doable $Tag" --notes-file $notesFile ($assets | ForEach-Object { $_.FullName })
+gh release create $Tag --repo $Target --title "OpenDoo $Tag" --notes-file $notesFile ($assets | ForEach-Object { $_.FullName })
 if ($LASTEXITCODE -ne 0) { throw "Não consegui criar o release em $Target." }
 
 Step "O endereço que o app consulta responde?"
 $check = Invoke-RestMethod "https://github.com/$Target/releases/latest/download/latest.json"
 "  versão anunciada: $($check.version)"
 if ($check.version -ne $Tag.TrimStart("v")) { throw "O latest.json público anuncia $($check.version), não $Tag." }
-Write-Host "`nPronto: quem tem o Doable instalado vai ver a $Tag na próxima busca por atualização." -ForegroundColor Green
+Write-Host "`nPronto: quem tem o OpenDoo instalado vai ver a $Tag na próxima busca por atualização." -ForegroundColor Green

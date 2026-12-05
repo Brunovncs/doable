@@ -1,7 +1,14 @@
 import type { Visual } from "@/data/types";
+import { texts } from "@/i18n";
+
+const t = texts({
+  en: { news: "News found", web: "What the search found" },
+  "pt-BR": { news: "Notícias encontradas", web: "O que a busca encontrou" },
+  es: { news: "Noticias encontradas", web: "Lo que encontró la búsqueda" },
+});
 
 /**
- * Resultados do DuckDuckGo em lista: título e site. O Doable roda o servidor com `DDG_OUTPUT_FORMAT=json`; o formato
+ * Resultados do DuckDuckGo em lista: título e site. O OpenDoo roda o servidor com `DDG_OUTPUT_FORMAT=json`; o formato
  * compacto padrão ("[1] título | trecho | site url") também é lido, caso o servidor responda nele.
  */
 export function searchVisuals(name: string, result: unknown): Visual[] {
@@ -12,7 +19,7 @@ export function searchVisuals(name: string, result: unknown): Visual[] {
   return [
     {
       type: "list",
-      title: news ? "Notícias encontradas" : "O que a busca encontrou",
+      title: news ? t().news : t().web,
       items: rows.slice(0, 6).map(r => ({ label: r.title, meta: [site(r.host || r.url), r.when].filter(Boolean).join(" · ") })),
     },
   ];

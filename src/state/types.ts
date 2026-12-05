@@ -8,8 +8,8 @@ export interface ToolTrace {
   name: string;
   args: unknown;
   result?: unknown;
-  /** De onde veio o resultado: um MCP, ou uma ferramenta interna do Doable (instalar MCP, conferir senha...). */
-  source: "doable" | "mcp";
+  /** De onde veio o resultado: um MCP, ou uma ferramenta interna do OpenDoo (instalar MCP, conferir senha...). */
+  source: "opendoo" | "mcp";
   /** O MCP que respondeu. Dois MCPs podem ter ferramentas com o mesmo nome (pc_overview). */
   mcpId?: string;
   ms?: number;
@@ -181,7 +181,7 @@ export interface AgentConnection {
   plan: string | null;
   /** Uso da janela do plano que o agente informou na última execução (o Claude Code informa), de 0 a 1. */
   limits?: { fiveHour: number | null; sevenDay: number | null; at: number };
-  /** O modelo escolhido para cada agente (id do próprio agente). Sem escolha, o Doable sugere um ao conectar. */
+  /** O modelo escolhido para cada agente (id do próprio agente). Sem escolha, o OpenDoo sugere um ao conectar. */
   models?: Partial<Record<AgentId, string>>;
 }
 
@@ -191,7 +191,7 @@ export interface CloudModel {
 }
 
 /**
- * A conta do OpenRouter, conectada pelo login dele (a chave fica no cofre de senhas do Windows). O teto é do Doable:
+ * A conta do OpenRouter, conectada pelo login dele (a chave fica no cofre de senhas do Windows). O teto é do OpenDoo:
  * soma o custo que o OpenRouter informa em cada resposta e para de rodar quando o gasto do mês chega nele.
  */
 export interface OpenRouterConfig {

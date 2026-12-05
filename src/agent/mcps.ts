@@ -1,5 +1,12 @@
 import type { Mcp } from "@/data/types";
+import { texts } from "@/i18n";
 import { mcpRunning, mcpStart, mcpStop, type McpSpec, type McpStart } from "./bridge";
+
+const t = texts({
+  en: { removedWhileStarting: (name: string) => `${name} was removed while it was starting.` },
+  "pt-BR": { removedWhileStarting: (name: string) => `O ${name} foi removido enquanto iniciava.` },
+  es: { removedWhileStarting: (name: string) => `${name} se quitó mientras se iniciaba.` },
+});
 
 /** O spec que vai para o Rust, tanto para a IA local (`mcp_start`) quanto para os agentes instalados (`agent_run`). */
 export function mcpSpec(mcp: Mcp): McpSpec {
@@ -39,7 +46,7 @@ export function startMcp(mcp: Mcp): Promise<McpStart> {
         // Removido enquanto iniciava: o processo que acabou de subir não pode ficar rodando sem dono.
         if (sessions.get(mcp.id) !== session) {
           mcpStop(mcp.id).catch(() => undefined);
-          throw new Error(`O ${mcp.name} foi removido enquanto iniciava.`);
+          throw new Error(t().removedWhileStarting(mcp.name));
         }
         sessions.set(mcp.id, { status: "running", info });
         return info;

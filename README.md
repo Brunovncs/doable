@@ -1,12 +1,12 @@
-<h1><img src="src-tauri/icons/128x128.png" width="40" align="absmiddle" alt=""> Doable</h1>
+<h1><img src="src-tauri/icons/128x128.png" width="40" align="absmiddle" alt=""> OpenDoo</h1>
 
 **Make AI actually do things.**
-Doable is a Windows app full of ready-made actions, such as *Why is my PC slow?*, *Is this message a scam?*,
+OpenDoo is a Windows app full of ready-made actions, such as *Why is my PC slow?*, *Is this message a scam?*,
 *Free up disk space* or *Check my drivers*, that an AI carries out on your own computer. You bring the AI you
-already pay for. Doable gives it the right tools, shows what it finds as pictures instead of logs, and asks before
+already pay for. OpenDoo gives it the right tools, shows what it finds as pictures instead of logs, and asks before
 anything changes.
 
-[![Download for Windows](https://img.shields.io/github/v/release/Brunovncs/doable-releases?label=Windows&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDBoMTEuNHYxMS40SDB6TTEyLjYgMEgyNHYxMS40SDEyLjZ6TTAgMTIuNmgxMS40VjI0SDB6TTEyLjYgMTIuNkgyNFYyNEgxMi42eiIvPjwvc3ZnPg%3D%3D&style=for-the-badge&color=7c5cff)](https://github.com/Brunovncs/doable-releases/releases/latest)
+[![Download for Windows](https://img.shields.io/github/v/release/Brunovncs/opendoo-releases?label=Windows&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDBoMTEuNHYxMS40SDB6TTEyLjYgMEgyNHYxMS40SDEyLjZ6TTAgMTIuNmgxMS40VjI0SDB6TTEyLjYgMTIuNkgyNFYyNEgxMi42eiIvPjwvc3ZnPg%3D%3D&style=for-the-badge&color=7c5cff)](https://github.com/Brunovncs/opendoo-releases/releases/latest)
 
 The app is in Brazilian Portuguese.
 
@@ -17,7 +17,7 @@ The app is in Brazilian Portuguese.
 - **The AI you already have.** ChatGPT through Codex, Gemini through Antigravity, Claude through Claude Code,
   GitHub Copilot, Cursor and OpenCode, all signed in with your own account. Or a local model in LM Studio or
   Ollama, an OpenRouter account, or an API key from Anthropic, OpenAI or Google.
-- **Real tools, not screen scraping.** Doable ships its own MCP servers for the PC, network, files, documents,
+- **Real tools, not screen scraping.** OpenDoo ships its own MCP servers for the PC, network, files, documents,
   printers, links and reminders. It also runs pinned versions of public ones:
   [agenticdisk](https://www.npmjs.com/package/agenticdisk), the official
   [filesystem server](https://github.com/modelcontextprotocol/servers), DuckDuckGo search, Fetch and Open-Meteo.
@@ -44,10 +44,10 @@ flowchart LR
   R -->|chat API| M[Model loop<br/>local, OpenRouter or API key]
   X --> T[MCP servers over stdio<br/>built-in + pinned npm]
   M --> T
-  T -->|change requested| C[Confirmation in Doable]
+  T -->|change requested| C[Confirmation in OpenDoo]
 ```
 
-An action is a prompt, the steps it must follow and the MCP servers it may use. When you press it, Doable
+An action is a prompt, the steps it must follow and the MCP servers it may use. When you press it, OpenDoo
 either hands it to your agent, passing the MCP servers along through ACP or the agent's CLI, or runs its own
 tool-calling loop against a model. Tools that only read run straight away. Anything that writes stops and waits
 for you in the conversation. Design decisions, with the evidence behind them, are logged in
@@ -55,14 +55,14 @@ for you in the conversation. Design decisions, with the evidence behind them, ar
 
 ## Install
 
-Download `Doable_<version>_x64-setup.exe` from the
-[latest release](https://github.com/Brunovncs/doable-releases/releases/latest) and run it.
+Download `OpenDoo_<version>_x64-setup.exe` from the
+[latest release](https://github.com/Brunovncs/opendoo-releases/releases/latest) and run it.
 
-- **Windows 10 and 11, x64.** It installs to `C:\Program Files\Doable` and keeps your data in
-  `%LOCALAPPDATA%\app.doable.desktop`.
+- **Windows 10 and 11, x64.** It installs to `C:\Program Files\OpenDoo` and keeps your data in
+  `%LOCALAPPDATA%\app.opendoo.desktop`.
 - **SmartScreen.** The installer is not code-signed yet, so the first run warns you. Choose More info, then
   Run anyway.
-- **Node.js.** Actions that use public MCP servers need it, version 24 or newer for the file actions. Doable
+- **Node.js.** Actions that use public MCP servers need it, version 24 or newer for the file actions. OpenDoo
   checks the installed version and says what is missing. The built-in tools need nothing extra.
 - **An AI.** The first screen walks you through connecting one.
 
@@ -95,7 +95,7 @@ open the app, because every action needs the desktop side. Releases are cut from
 
 ## Privacy
 
-Doable has no server and no account, and it collects no telemetry. Fonts and icons ship with the app, so opening it
+OpenDoo has no server and no account, and it collects no telemetry. Fonts and icons ship with the app, so opening it
 contacts no one. What leaves your computer depends on what you choose:
 
 - The text of a conversation goes to the AI you connected, under that provider's terms.
@@ -105,21 +105,21 @@ contacts no one. What leaves your computer depends on what you choose:
 - The internet speed test downloads and uploads test data to Cloudflare (`speed.cloudflare.com`).
 - The leaked-password check sends 5 characters of a hash to Have I Been Pwned.
 - Public MCP servers are downloaded from npm the first time an action needs them.
-- Installing an AI agent from inside Doable downloads the vendor's official program: from npm (Claude Code, Codex,
+- Installing an AI agent from inside OpenDoo downloads the vendor's official program: from npm (Claude Code, Codex,
   GitHub Copilot, OpenCode), from GitHub releases (Antigravity) or from Cursor's servers (`downloads.cursor.com`,
   found through the ACP registry on GitHub).
 - Update checks and update downloads go to GitHub.
 
 ## Reporting a problem
 
-Open an [issue](https://github.com/Brunovncs/doable/issues/new/choose). Say which action you ran, which AI you
+Open an [issue](https://github.com/Brunovncs/opendoo/issues/new/choose). Say which action you ran, which AI you
 used and what you expected to happen. Report security problems privately, as described in [SECURITY.md](SECURITY.md).
 Want to add an action or fix something? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License and trademarks
 
-No license has been chosen yet, so all rights are reserved for now.
+The code is open source under the [MIT License](LICENSE).
 
-Doable is not affiliated with OpenAI, Google, Anthropic, GitHub, Microsoft, Cursor or OpenRouter. Their names and
+OpenDoo is not affiliated with OpenAI, Google, Anthropic, GitHub, Microsoft, Cursor or OpenRouter. Their names and
 logos identify the services you can connect, and each one's terms apply to its use. Which uses each vendor allows
 is documented in [docs/decisoes.md](docs/decisoes.md) (D-014).

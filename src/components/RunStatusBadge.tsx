@@ -1,21 +1,27 @@
 import { Badge } from "@/components/arc/badge/badge";
+import { texts } from "@/i18n";
 import type { RunStatus } from "@/state/types";
 
-const labels: Record<RunStatus, { text: string; tone: "neutral" | "success" | "info" | "warning" | "danger" }> = {
-  running: { text: "Em andamento", tone: "info" },
-  waiting: { text: "Aguardando você", tone: "warning" },
-  done: { text: "Concluída", tone: "success" },
-  cancelled: { text: "Cancelada", tone: "neutral" },
-  interrupted: { text: "Interrompida", tone: "neutral" },
-  blocked: { text: "Bloqueada", tone: "warning" },
-  failed: { text: "Falhou", tone: "danger" },
+const t = texts({
+  en: { running: "In progress", waiting: "Waiting for you", done: "Done", cancelled: "Canceled", interrupted: "Interrupted", blocked: "Blocked", failed: "Failed" },
+  "pt-BR": { running: "Em andamento", waiting: "Aguardando você", done: "Concluída", cancelled: "Cancelada", interrupted: "Interrompida", blocked: "Bloqueada", failed: "Falhou" },
+  es: { running: "En curso", waiting: "Esperándote", done: "Completada", cancelled: "Cancelada", interrupted: "Interrumpida", blocked: "Bloqueada", failed: "Falló" },
+});
+
+const tones: Record<RunStatus, "neutral" | "success" | "info" | "warning" | "danger"> = {
+  running: "info",
+  waiting: "warning",
+  done: "success",
+  cancelled: "neutral",
+  interrupted: "neutral",
+  blocked: "warning",
+  failed: "danger",
 };
 
 export function RunStatusBadge({ status }: { status: RunStatus }) {
-  const { text, tone } = labels[status];
   return (
-    <Badge tone={tone} size="sm" dot>
-      {text}
+    <Badge tone={tones[status]} size="sm" dot>
+      {t()[status]}
     </Badge>
   );
 }

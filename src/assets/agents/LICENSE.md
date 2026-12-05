@@ -1,6 +1,6 @@
 Os logos desta pasta vêm do [Lobe Icons](https://github.com/lobehub/lobe-icons) (`@lobehub/icons-static-svg` 1.107.0),
 sob a licença MIT abaixo. As marcas pertencem às suas donas (Google, Anthropic, OpenAI, GitHub, OpenCode e Cursor) e
-aparecem aqui só para indicar com qual agente o Doable se conecta.
+aparecem aqui só para indicar com qual agente o OpenDoo se conecta.
 
 MIT License
 

@@ -1,15 +1,15 @@
 [package]
 name = "app"
-version = "0.3.0"
-description = "Doable: make AI actually do things"
-license = ""
-repository = ""
+version = "0.4.0"
+description = "OpenDoo: make AI actually do things"
+license = "MIT"
+repository = "https://github.com/Brunovncs/opendoo"
 edition = "2024"
 rust-version = "1.90"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
-# Só o rlib, que o main.rs e os testes usam: staticlib e cdylib são para o app de celular, que o Doable não tem.
+# Só o rlib, que o main.rs e os testes usam: staticlib e cdylib são para o app de celular, que o OpenDoo não tem.
 [lib]
 name = "app_lib"
 crate-type = ["rlib"]
@@ -40,7 +40,7 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2-zli
 # verificador do login PKCE vem do gerador seguro do ring, que o rustls já traz.
 keyring = "4.2"
 ring = "0.17"
-# MCPs embutidos (doable --mcp): as pastas do usuário como o Windows as vê (OneDrive incluso) e o texto dos PDFs.
+# MCPs embutidos (opendoo --mcp): as pastas do usuário como o Windows as vê (OneDrive incluso) e o texto dos PDFs.
 dirs = "7"
 pdf-extract = "0.12"
 

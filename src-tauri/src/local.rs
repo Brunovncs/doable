@@ -78,9 +78,10 @@ impl Runtime {
 
 /// Reduz o endereço digitado a `esquema://host:porta`, recusando qualquer host que não seja este computador.
 pub fn loopback_root(base: &str) -> Result<String, String> {
-    let url = url::Url::parse(base.trim()).map_err(|_| format!("Endereço inválido: {base}"))?;
+    let url = url::Url::parse(base.trim())
+        .map_err(|_| tr!(format!("Invalid address: {base}"), format!("Endereço inválido: {base}"), format!("Dirección no válida: {base}")))?;
     if url.scheme() != "http" && url.scheme() != "https" {
-        return Err("O endereço precisa começar com http://".into());
+        return Err(tr!("The address must start with http://", "O endereço precisa começar com http://", "La dirección debe comenzar con http://").into());
     }
     let local = match url.host() {
         Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
@@ -89,10 +90,20 @@ pub fn loopback_root(base: &str) -> Result<String, String> {
         None => false,
     };
     if !local {
-        return Err("Por segurança, o Doable só fala com IA que roda neste computador (127.0.0.1 ou localhost).".into());
+        return Err(tr!(
+            "For safety, OpenDoo only talks to AI running on this computer (127.0.0.1 or localhost).",
+            "Por segurança, o OpenDoo só fala com IA que roda neste computador (127.0.0.1 ou localhost).",
+            "Por seguridad, OpenDoo solo se comunica con IA que se ejecuta en esta computadora (127.0.0.1 o localhost)."
+        )
+        .into());
     }
     if !url.username().is_empty() || url.password().is_some() {
-        return Err("O endereço não pode ter usuário ou senha.".into());
+        return Err(tr!(
+            "The address can't include a username or password.",
+            "O endereço não pode ter usuário ou senha.",
+            "La dirección no puede tener usuario ni contraseña."
+        )
+        .into());
     }
     let host = url.host_str().unwrap_or("127.0.0.1");
     let port = url.port_or_known_default().unwrap_or(80);
@@ -100,10 +111,15 @@ pub fn loopback_root(base: &str) -> Result<String, String> {
 }
 
 fn unreachable(runtime: Runtime, root: &str, err: &reqwest::Error) -> String {
+    let name = runtime.label();
     if err.is_connect() || err.is_timeout() {
-        format!("Não encontrei o {} em {root}. Ele está aberto, com o servidor ligado?", runtime.label())
+        tr!(
+            format!("Couldn't find {name} at {root}. Is it open, with the server turned on?"),
+            format!("Não encontrei o {name} em {root}. Ele está aberto, com o servidor ligado?"),
+            format!("No encontré {name} en {root}. ¿Está abierto, con el servidor encendido?")
+        )
     } else {
-        format!("Erro ao falar com o {}: {err}", runtime.label())
+        tr!(format!("Error talking to {name}: {err}"), format!("Erro ao falar com o {name}: {err}"), format!("Error al comunicarse con {name}: {err}"))
     }
 }
 
@@ -359,7 +375,7 @@ pub async fn local_download(ai: State<'_, LocalAi>, base_url: String, model: Str
 pub async fn local_download_status(ai: State<'_, LocalAi>, base_url: String, job_id: String) -> Result<Value, String> {
     let root = loopback_root(&base_url)?;
     if job_id.is_empty() || !job_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
-        return Err("Identificador de download inválido.".into());
+        return Err(tr!("Invalid download ID.", "Identificador de download inválido.", "Identificador de descarga no válido.").into());
     }
     let resp = ai
         .http
@@ -478,7 +494,9 @@ impl Accumulator {
         if payload == "[DONE]" {
             return Ok(true);
         }
-        let v: Value = serde_json::from_str(payload).map_err(|e| format!("Resposta inválida do modelo: {e}"))?;
+        let v: Value = serde_json::from_str(payload).map_err(|e| {
+            tr!(format!("Invalid response from the model: {e}"), format!("Resposta inválida do modelo: {e}"), format!("Respuesta no válida del modelo: {e}"))
+        })?;
         if let Some(err) = v.get("error") {
             let msg = err.get("message").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| err.to_string());
             return Err(msg);
@@ -642,7 +660,7 @@ async fn open_stream(ai: &LocalAi, request: &ChatRequest, root: &str, cancel: &N
         }
         return Ok(Some(resp));
     }
-    Err("O modelo recusou o pedido.".into())
+    Err(tr!("The model refused the request.", "O modelo recusou o pedido.", "El modelo rechazó la solicitud.").into())
 }
 
 /// Lê a resposta até o fim, mandando os pedaços para a tela no máximo a cada 60 ms. Devolve como terminou e o tempo
@@ -667,9 +685,22 @@ pub(crate) async fn pump(
             next = tokio::time::timeout(Duration::from_secs(180), stream.next()) => next,
         };
         let chunk = match next {
-            Err(_) => return Err("O modelo parou de responder por 3 minutos.".into()),
+            Err(_) => {
+                return Err(tr!(
+                    "The model stopped responding for 3 minutes.",
+                    "O modelo parou de responder por 3 minutos.",
+                    "El modelo dejó de responder durante 3 minutos."
+                )
+                .into());
+            }
             Ok(None) => break,
-            Ok(Some(Err(e))) => return Err(format!("A conexão com o modelo caiu: {e}")),
+            Ok(Some(Err(e))) => {
+                return Err(tr!(
+                    format!("The connection to the model dropped: {e}"),
+                    format!("A conexão com o modelo caiu: {e}"),
+                    format!("Se cayó la conexión con el modelo: {e}")
+                ));
+            }
             Ok(Some(Ok(bytes))) => bytes,
         };
         for payload in parser.push(&chunk) {

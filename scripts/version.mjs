@@ -1,4 +1,4 @@
-// Versão do Doable nos três lugares que precisam concordar: package.json, tauri.conf.json e Cargo.toml.
+// Versão do OpenDoo nos três lugares que precisam concordar: package.json, tauri.conf.json e Cargo.toml.
 //
 //   node scripts/version.mjs              mostra as versões e falha se divergirem
 //   node scripts/version.mjs set 0.2.0    troca a versão nos três arquivos

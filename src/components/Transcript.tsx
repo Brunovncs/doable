@@ -9,6 +9,7 @@ import { Badge } from "@/components/arc/badge/badge";
 import { navigate, type Route } from "@/lib/router";
 import { Button } from "@/components/arc/button/button";
 import { actionById, mcps } from "@/data/catalog";
+import { locale, texts } from "@/i18n";
 import { useCommands } from "@/state/commands";
 import { useStoreSelector } from "@/state/context";
 import { store } from "@/state/storeRef";
@@ -19,9 +20,84 @@ import { Markdown } from "./Markdown";
 import { PromptBlock } from "./PromptBlock";
 import styles from "./Transcript.module.css";
 
+const t = texts({
+  en: {
+    conversation: "Conversation with the agent",
+    agent: "Agent",
+    actionInstructions: "Action instructions",
+    approvalRole: "confirmation request",
+    allow: "Allow",
+    allowSame: "Allow the next identical requests in this conversation",
+    allowAll: "Allow everything in this conversation",
+    deny: "Don't allow",
+    sameHint: (label: string) => `Identical requests here: ${label}. Everything else still asks for your confirmation.`,
+    allowed: "You allowed it",
+    denied: "You didn't allow it",
+    thinking: "Thinking",
+    reasoning: "Reasoning",
+    notAllowed: "(not allowed)",
+    running: "In progress",
+    failed: "Failed",
+    stopped: "Interrupted",
+    done: "Done",
+    request: "What the model asked for",
+    result: "What came back",
+    addAndStart: "Adds it and starts",
+  },
+  "pt-BR": {
+    conversation: "Conversa com o agente",
+    agent: "Agente",
+    actionInstructions: "Instruções da ação",
+    approvalRole: "pedido de confirmação",
+    allow: "Permitir",
+    allowSame: "Permitir os próximos pedidos iguais nesta conversa",
+    allowAll: "Permitir tudo nesta conversa",
+    deny: "Não permitir",
+    sameHint: (label: string) => `Pedidos iguais aqui: ${label}. O resto continua pedindo a sua confirmação.`,
+    allowed: "Você permitiu",
+    denied: "Você não permitiu",
+    thinking: "Pensando",
+    reasoning: "Raciocínio",
+    notAllowed: "(não permitido)",
+    running: "Em andamento",
+    failed: "Falhou",
+    stopped: "Interrompido",
+    done: "Concluído",
+    request: "Pedido do modelo",
+    result: "O que voltou",
+    addAndStart: "Adiciona e começa",
+  },
+  es: {
+    conversation: "Conversación con el agente",
+    agent: "Agente",
+    actionInstructions: "Instrucciones de la acción",
+    approvalRole: "solicitud de confirmación",
+    allow: "Permitir",
+    allowSame: "Permitir las próximas solicitudes iguales en esta conversación",
+    allowAll: "Permitir todo en esta conversación",
+    deny: "No permitir",
+    sameHint: (label: string) => `Solicitudes iguales aquí: ${label}. Lo demás sigue pidiendo tu confirmación.`,
+    allowed: "Lo permitiste",
+    denied: "No lo permitiste",
+    thinking: "Pensando",
+    reasoning: "Razonamiento",
+    notAllowed: "(no permitido)",
+    running: "En curso",
+    failed: "Falló",
+    stopped: "Interrumpido",
+    done: "Completado",
+    request: "Lo que pidió el modelo",
+    result: "Lo que volvió",
+    addAndStart: "La agrega y empieza",
+  },
+});
+
+/** O sufixo de um passo recusado, em qualquer idioma: a execução pode ter sido gravada em outro. */
+const notAllowedSuffixes = ["(não permitido)", "(not allowed)", "(no permitido)"];
+
 export function Transcript({ run }: { run: Run }) {
   return (
-    <ol className={styles.list} aria-label="Conversa com o agente">
+    <ol className={styles.list} aria-label={t().conversation}>
       {shown(run.messages).map(message => (
         <li key={message.id} className={styles.item} data-kind={message.kind}>
           <MessageView message={message} runId={run.id} />
@@ -32,18 +108,18 @@ export function Transcript({ run }: { run: Run }) {
 }
 
 /**
- * Passos internos do Doable que não dizem nada à pessoa: conferir a lista de MCPs e a recusa que obriga o modelo a
+ * Passos internos do OpenDoo que não dizem nada à pessoa: conferir a lista de MCPs e a recusa que obriga o modelo a
  * explicar antes de mudar algo (execuções antigas ainda guardam essa recusa como passo).
  */
-const internal = (m: RunMessage) => m.kind === "step" && m.tool?.source === "doable" && (m.tool.name === "mcp_list_installed" || m.label.startsWith("Pedi para explicar"));
+const internal = (m: RunMessage) => m.kind === "step" && m.tool?.source === "opendoo" && (m.tool.name === "mcp_list_installed" || m.label.startsWith("Pedi para explicar"));
 
-/** O começo de uma narração de passo: "Vou...", "Agora vou...", "Deixa eu...", "Primeiro, vou...". */
+/** O começo de uma narração de passo: "Vou...", "Agora vou...", "Deixa eu...", "Primeiro, vou...", "Now let me...", "Ahora voy a...". */
 const narrationStart =
-  /^(?:(?:agora|primeiro|antes|depois|em seguida|então|certo|ok|beleza|perfeito|ótimo)[,!.]?\s+)?(?:vou|irei|deixa eu|deixe-me|deixe eu|vamos|estou indo|let me|i'll|i will)\b/i;
+  /^(?:(?:agora|primeiro|antes|depois|em seguida|então|certo|ok|beleza|perfeito|ótimo|now|first|next|then|okay|alright|great|ahora|primero|luego|después|entonces|bien|vale|perfecto|genial)[,!.]?\s+)?(?:vou|irei|deixa eu|deixe-me|deixe eu|vamos|estou indo|let me|let's|i'll|i will|i'm going to|voy a|déjame)\b/i;
 
 const isNarration = (text: string) => {
-  const t = text.trim();
-  return t.length < 180 && !t.includes("\n") && narrationStart.test(t);
+  const line = text.trim();
+  return line.length < 180 && !line.includes("\n") && narrationStart.test(line);
 };
 
 /**
@@ -66,7 +142,7 @@ const MessageView = memo(function MessageView({ message, runId }: { message: Run
     case "agent":
       return (
         <div className={styles.agent}>
-          <Bot size={20} strokeWidth={1.75} className={styles.agentIcon} aria-label="Agente" />
+          <Bot size={20} strokeWidth={1.75} className={styles.agentIcon} aria-label={t().agent} />
           <div className={styles.agentText} data-streaming={message.streaming || undefined}>
             <Markdown text={message.text} />
           </div>
@@ -114,7 +190,7 @@ function PromptView({ text }: { text: string }) {
   return (
     <div className={styles.prompt}>
       <button type="button" className={styles.promptToggle} aria-expanded={open} onClick={() => setOpen(v => !v)}>
-        <span className={styles.promptTitle}>Instruções da ação</span>
+        <span className={styles.promptTitle}>{t().actionInstructions}</span>
         <ChevronDown size={16} strokeWidth={1.75} className={styles.chevron} data-open={open} aria-hidden="true" />
       </button>
       {open && <PromptBlock text={text} />}
@@ -135,6 +211,7 @@ function ApprovalView({ message, runId }: { message: Extract<RunMessage, { kind:
   const titleId = useId();
   const detailId = useId();
   const pending = message.status === "pending";
+  const s = t();
   // O foco vai para o cartão inteiro, não para o "Permitir": um Enter perdido não pode virar um sim.
   useEffect(() => {
     if (pending && !typingElsewhere()) ref.current?.focus();
@@ -146,7 +223,7 @@ function ApprovalView({ message, runId }: { message: Extract<RunMessage, { kind:
       className={styles.approval}
       data-status={message.status}
       role="group"
-      aria-roledescription="pedido de confirmação"
+      aria-roledescription={s.approvalRole}
       aria-labelledby={titleId}
       aria-describedby={detailId}
     >
@@ -174,27 +251,27 @@ function ApprovalView({ message, runId }: { message: Extract<RunMessage, { kind:
       {pending ? (
         <div className={styles.approvalFoot}>
           <div className={styles.approvalActions}>
-            <Button onClick={() => resolve(true)}>Permitir</Button>
+            <Button onClick={() => resolve(true)}>{s.allow}</Button>
             {message.same && (
               <Button variant="secondary" onClick={() => resolve(true, "same")}>
-                Permitir os próximos pedidos iguais nesta conversa
+                {s.allowSame}
               </Button>
             )}
             {message.allowAll && (
               <Button variant="secondary" onClick={() => resolve(true, "all")}>
-                Permitir tudo nesta conversa
+                {s.allowAll}
               </Button>
             )}
             <Button variant="secondary" onClick={() => resolve(false)}>
-              Não permitir
+              {s.deny}
             </Button>
           </div>
-          {message.same && <p className={styles.approvalHint}>{`Pedidos iguais aqui: ${message.same.label}. O resto continua pedindo a sua confirmação.`}</p>}
+          {message.same && <p className={styles.approvalHint}>{s.sameHint(message.same.label)}</p>}
         </div>
       ) : (
         <div>
           <Badge tone={message.status === "approved" ? "success" : "neutral"} size="sm" icon={message.status === "approved" ? <Check size={12} strokeWidth={2} /> : <X size={12} strokeWidth={2} />}>
-            {message.status === "approved" ? "Você permitiu" : "Você não permitiu"}
+            {message.status === "approved" ? s.allowed : s.denied}
           </Badge>
         </div>
       )}
@@ -209,12 +286,12 @@ function InputMessageView({ message, runId }: { message: Extract<RunMessage, { k
 function ThinkingView({ message }: { message: Extract<RunMessage, { kind: "thinking" }> }) {
   const [open, setOpen] = useState(false);
   const running = message.status === "running";
-  const seconds = message.ms ? `${(message.ms / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s` : null;
+  const seconds = message.ms ? `${(message.ms / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 })} s` : null;
   return (
     <div className={styles.thinking}>
       <button type="button" className={styles.thinkingToggle} aria-expanded={open} onClick={() => setOpen(v => !v)}>
         <Brain size={16} strokeWidth={1.75} className={styles.thinkingIcon} aria-hidden="true" />
-        {running ? <TextShimmer>Pensando</TextShimmer> : <span>Raciocínio{seconds ? ` · ${seconds}` : ""}</span>}
+        {running ? <TextShimmer>{t().thinking}</TextShimmer> : <span>{t().reasoning}{seconds ? ` · ${seconds}` : ""}</span>}
         <ChevronDown size={16} strokeWidth={1.75} className={styles.chevron} data-open={open} aria-hidden="true" />
       </button>
       {open && <p className={styles.thinkingText}>{message.text}</p>}
@@ -236,26 +313,27 @@ function stepVisuals(tool: ToolTrace) {
   return tool.visuals ?? [];
 }
 
-/** Execuções antigas guardaram o título em inglês que o MCP anuncia; o rótulo em português do catálogo vale mais. */
+/** Execuções antigas guardaram o título em inglês que o MCP anuncia; o rótulo traduzido do catálogo vale mais. */
 function stepLabel(label: string, tool?: ToolTrace): string {
   if (tool?.source !== "mcp") return label;
-  const pt = argLabel(tool.name, tool.args) ?? mcps.find(m => m.labels?.[tool.name])?.labels?.[tool.name];
-  if (!pt || label.startsWith(pt)) return label;
-  return label.endsWith("(não permitido)") ? `${pt} (não permitido)` : pt;
+  const known = argLabel(tool.name, tool.args) ?? mcps.find(m => m.labels?.[tool.name])?.labels?.[tool.name];
+  if (!known || label.startsWith(known)) return label;
+  return notAllowedSuffixes.some(suffix => label.endsWith(suffix)) ? `${known} ${t().notAllowed}` : known;
 }
 
 function StepView({ message }: { message: Extract<RunMessage, { kind: "step" }> }) {
   const [open, setOpen] = useState(false);
   const tool = message.tool;
+  const s = t();
   const icon =
     message.status === "running" ? (
-      <LoaderCircle size={16} strokeWidth={1.75} className={styles.spinner} aria-label="Em andamento" />
+      <LoaderCircle size={16} strokeWidth={1.75} className={styles.spinner} aria-label={s.running} />
     ) : message.status === "error" ? (
-      <CircleAlert size={16} strokeWidth={1.75} className={styles.failed} aria-label="Falhou" />
+      <CircleAlert size={16} strokeWidth={1.75} className={styles.failed} aria-label={s.failed} />
     ) : message.status === "stopped" ? (
-      <CircleMinus size={16} strokeWidth={1.75} className={styles.stopped} aria-label="Interrompido" />
+      <CircleMinus size={16} strokeWidth={1.75} className={styles.stopped} aria-label={s.stopped} />
     ) : (
-      <Check size={16} strokeWidth={2} className={styles.done} aria-label="Concluído" />
+      <Check size={16} strokeWidth={2} className={styles.done} aria-label={s.done} />
     );
   if (!tool) {
     return (
@@ -298,14 +376,14 @@ function ToolStepRow({
       <button type="button" className={styles.step} data-status={message.status} aria-expanded={open} onClick={() => setOpen(v => !v)}>
         {icon}
         <span className={styles.stepLabel}>{stepLabel(message.label, tool)}</span>
-        {tool.ms !== undefined && tool.ms >= 2000 && <span className={styles.stepMs}>{`${Math.round(tool.ms / 1000).toLocaleString("pt-BR")} s`}</span>}
+        {tool.ms !== undefined && tool.ms >= 2000 && <span className={styles.stepMs}>{`${Math.round(tool.ms / 1000).toLocaleString(locale())} s`}</span>}
         <ChevronDown size={14} strokeWidth={1.75} className={styles.chevron} data-open={open} aria-hidden="true" />
       </button>
       {open && (
         <div className={styles.toolDetail}>
           <p className={styles.toolName}>{tool.name}</p>
-          {hasArgs && <JsonBox title="Pedido do modelo" value={tool.args} />}
-          {tool.result !== undefined && <JsonBox title="O que voltou" value={tool.result} />}
+          {hasArgs && <JsonBox title={t().request} value={tool.args} />}
+          {tool.result !== undefined && <JsonBox title={t().result} value={tool.result} />}
         </div>
       )}
     </div>
@@ -345,7 +423,7 @@ function SuggestionsView({ actionIds }: { actionIds: string[] }) {
             <ActionIcon name={action.icon} className={styles.suggestionIcon} />
             <span className={styles.suggestionText}>
               <span className={styles.suggestionName}>{action.name}</span>
-              <span className={styles.suggestionSummary}>{installed ? action.summary : "Adiciona e começa"}</span>
+              <span className={styles.suggestionSummary}>{installed ? action.summary : t().addAndStart}</span>
             </span>
           </button>
         );

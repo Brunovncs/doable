@@ -7,12 +7,66 @@ import { PasswordField } from "@/components/arc/password-field/password-field";
 import { Textarea } from "@/components/arc/textarea/textarea";
 import type { InputAnswer } from "@/agent/control";
 import type { Sky, Tone, Visual } from "@/data/types";
+import { locale, texts } from "@/i18n";
 import { pwnedCount, pwnedOutcome } from "@/lib/pwned";
 import type { RunMessage } from "@/state/types";
 import styles from "./Blocks.module.css";
 
 const skyIcon: Record<Sky, typeof Sun> = { sun: Sun, partly: CloudSun, cloud: Cloud, fog: CloudFog, drizzle: CloudDrizzle, rain: CloudRain, storm: CloudLightning, snow: CloudSnow };
-const skyText: Record<Sky, string> = { sun: "Sol", partly: "Sol e nuvens", cloud: "Nublado", fog: "Neblina", drizzle: "Garoa", rain: "Chuva", storm: "Tempestade", snow: "Neve" };
+
+const t = texts({
+  en: {
+    sun: "Sunny",
+    partly: "Partly cloudy",
+    cloud: "Cloudy",
+    fog: "Fog",
+    drizzle: "Drizzle",
+    rain: "Rain",
+    storm: "Storm",
+    snow: "Snow",
+    notSent: "You didn't send it.",
+    hidden: "Hidden password",
+    checkFailed: "Couldn't check right now. Check your internet and try again.",
+    showPassword: "Show password",
+    hidePassword: "Hide password",
+    checking: "Checking",
+    notNow: "Not now",
+  },
+  "pt-BR": {
+    sun: "Sol",
+    partly: "Sol e nuvens",
+    cloud: "Nublado",
+    fog: "Neblina",
+    drizzle: "Garoa",
+    rain: "Chuva",
+    storm: "Tempestade",
+    snow: "Neve",
+    notSent: "Você não enviou.",
+    hidden: "Senha escondida",
+    checkFailed: "Não deu para consultar agora. Confira a internet e tente de novo.",
+    showPassword: "Mostrar senha",
+    hidePassword: "Esconder senha",
+    checking: "Conferindo",
+    notNow: "Agora não",
+  },
+  es: {
+    sun: "Sol",
+    partly: "Sol y nubes",
+    cloud: "Nublado",
+    fog: "Niebla",
+    drizzle: "Llovizna",
+    rain: "Lluvia",
+    storm: "Tormenta",
+    snow: "Nieve",
+    notSent: "No lo enviaste.",
+    hidden: "Contraseña oculta",
+    checkFailed: "No se pudo consultar ahora. Revisa tu conexión a internet e inténtalo de nuevo.",
+    showPassword: "Mostrar contraseña",
+    hidePassword: "Ocultar contraseña",
+    checking: "Revisando",
+    notNow: "Ahora no",
+  },
+});
 
 const badgeTone = (tone: Tone | undefined) => (tone === "success" || tone === "warning" || tone === "danger" ? tone : "neutral");
 
@@ -53,7 +107,7 @@ export function VisualView({ visual }: { visual: Visual }) {
     case "breakdown": {
       // O UsageMeter do Arc é de cota de plano, com textos fixos em inglês; aqui é só a divisão do espaço.
       const total = visual.segments.reduce((sum, s) => sum + s.value, 0) || 1;
-      const amount = (v: number) => `${v.toLocaleString("pt-BR", { maximumFractionDigits: v < 10 ? 1 : 0 })} ${visual.unit}`;
+      const amount = (v: number) => `${v.toLocaleString(locale(), { maximumFractionDigits: v < 10 ? 1 : 0 })} ${visual.unit}`;
       // Vários pedaços com a mesma cor (as pastas, todas "accent") ganham tons cada vez mais claros para se distinguir.
       const seen = new Map<string, number>();
       const shade = visual.segments.map(s => {
@@ -155,7 +209,7 @@ export function VisualView({ visual }: { visual: Visual }) {
                   <span className={styles.dayName}>{day.label}</span>
                   <span className={styles.daySky}>
                     <Icon size={20} strokeWidth={1.75} className={styles.dayIcon} data-sky={day.sky} aria-hidden="true" />
-                    <span className={styles.daySkyText}>{skyText[day.sky]}</span>
+                    <span className={styles.daySkyText}>{t()[day.sky]}</span>
                   </span>
                   <span className={styles.dayRain} data-high={(day.rain ?? 0) >= 60 || (day.rainMm ?? 0) >= 10 || undefined}>
                     {day.rain !== undefined
@@ -163,7 +217,7 @@ export function VisualView({ visual }: { visual: Visual }) {
                         ? `${Math.round(day.rain)}%`
                         : ""
                       : day.rainMm !== undefined && day.rainMm >= 0.5
-                        ? `${day.rainMm.toLocaleString("pt-BR", { maximumFractionDigits: day.rainMm < 10 ? 1 : 0 })} mm`
+                        ? `${day.rainMm.toLocaleString(locale(), { maximumFractionDigits: day.rainMm < 10 ? 1 : 0 })} mm`
                         : ""}
                   </span>
                   <span className={styles.dayMin}>{Math.round(day.min)}°</span>
@@ -213,9 +267,9 @@ export function InputView({ message, onAnswer }: { message: InputMessage; onAnsw
           <div className={styles.inputText}>
             <h3 className={styles.title}>{field.title}</h3>
             {message.status === "cancelled" ? (
-              <p className={styles.caption}>Você não enviou.</p>
+              <p className={styles.caption}>{t().notSent}</p>
             ) : secret ? (
-              <p className={styles.masked} aria-label="Senha escondida">
+              <p className={styles.masked} aria-label={t().hidden}>
                 {message.shown}
               </p>
             ) : (
@@ -246,6 +300,7 @@ function PendingInput({ message, onAnswer }: { message: InputMessage; onAnswer: 
   const busy = entry.status === "checking";
   const error = entry.status === "editing" ? entry.error : undefined;
   const Icon = secret ? LockKeyhole : MessageSquareText;
+  const s = t();
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -261,7 +316,7 @@ function PendingInput({ message, onAnswer }: { message: InputMessage; onAnswer: 
       setValue("");
       onAnswer({ shown: "••••••••••", count, outcome: pwnedOutcome(count) });
     } catch {
-      setEntry({ status: "editing", error: "Não deu para consultar agora. Confira a internet e tente de novo." });
+      setEntry({ status: "editing", error: s.checkFailed });
     }
   };
 
@@ -283,7 +338,7 @@ function PendingInput({ message, onAnswer }: { message: InputMessage; onAnswer: 
           autoComplete="off"
           autoFocus
           disabled={busy}
-          messages={{ showPassword: "Mostrar senha", hidePassword: "Esconder senha" }}
+          messages={{ showPassword: s.showPassword, hidePassword: s.hidePassword }}
         />
       ) : (
         <Textarea label={field.label} value={value} onChange={e => setValue(e.target.value)} placeholder={field.placeholder} rows={4} autoFocus />
@@ -298,10 +353,10 @@ function PendingInput({ message, onAnswer }: { message: InputMessage; onAnswer: 
 
       <div className={styles.actions}>
         <Button type="submit" disabled={!value.trim() || busy}>
-          {busy ? "Conferindo" : field.submitLabel}
+          {busy ? s.checking : field.submitLabel}
         </Button>
         <Button type="button" variant="secondary" disabled={busy} onClick={() => onAnswer(null)}>
-          Agora não
+          {s.notNow}
         </Button>
       </div>
     </form>

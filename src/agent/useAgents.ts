@@ -8,6 +8,7 @@ import {
   cancelAgentSignIn,
   errorText,
   installAgent,
+  isCancelled,
   scanAgents,
   uninstallAgent,
   type AgentFound,
@@ -103,7 +104,7 @@ type ModelList = { models: ModelOption[]; defaultModel: string | null };
  * A última lista de modelos que cada agente informou, para o seletor dos chats. Guardada entre aberturas: perguntar ao
  * agente abre o CLI e leva alguns segundos, então o seletor mostra a lista guardada e confere de novo uma vez por sessão.
  */
-const modelsKey = "doable:agent-models";
+const modelsKey = "opendoo:agent-models";
 let modelCache: Partial<Record<AgentId, ModelList>> = (() => {
   try {
     const saved = JSON.parse(localStorage.getItem(modelsKey) ?? "null") as unknown;
@@ -157,7 +158,7 @@ export type InstallState =
   | { phase: "done"; version: string; updated: boolean }
   | { phase: "failed"; error: string };
 
-/** O estado de um agente (instalado, versão, login), a instalação pelo Doable e o login pelo próprio agente. Quem usa troca de agente pela `key`. */
+/** O estado de um agente (instalado, versão, login), a instalação pelo OpenDoo e o login pelo próprio agente. Quem usa troca de agente pela `key`. */
 export function useAgentStatus(id: AgentId) {
   const [current, setCurrent] = useState<AgentStatus | null>(null);
   const [checking, setChecking] = useState(true);
@@ -204,7 +205,7 @@ export function useAgentStatus(id: AgentId) {
       await refresh();
     } catch (error) {
       const text = errorText(error);
-      setInstall(text === "cancelado" ? { phase: "idle" } : { phase: "failed", error: friendlyError(text) });
+      setInstall(isCancelled(text) ? { phase: "idle" } : { phase: "failed", error: friendlyError(text) });
     }
   }, [id, refresh]);
 
@@ -212,7 +213,7 @@ export function useAgentStatus(id: AgentId) {
     void cancelAgentInstall(id).catch(() => undefined);
   }, [id]);
 
-  /** Remove só a cópia do Doable. */
+  /** Remove só a cópia do OpenDoo. */
   const uninstall = useCallback(async () => {
     try {
       await uninstallAgent(id);
@@ -231,7 +232,7 @@ export function useAgentStatus(id: AgentId) {
       await refresh();
     } catch (error) {
       const text = errorText(error);
-      setSignIn(text === "cancelado" ? { phase: "idle" } : { phase: "failed", error: friendlyError(text) });
+      setSignIn(isCancelled(text) ? { phase: "idle" } : { phase: "failed", error: friendlyError(text) });
     }
   }, [id, refresh]);
 

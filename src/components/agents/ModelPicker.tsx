@@ -3,8 +3,15 @@ import { Check, ChevronDown, ChevronUp } from "lucide-react";
 import { useAgentModels } from "@/agent/useAgents";
 import { agentById, type AgentId } from "@/data/agents";
 import list from "@/components/arc/select/select.module.css";
+import { texts } from "@/i18n";
 import { AgentLogo } from "./AgentLogo";
 import styles from "./ModelPicker.module.css";
+
+const t = texts({
+  en: { default: "Default model", label: (agent: string, model: string) => `${agent} model: ${model}` },
+  "pt-BR": { default: "Modelo padrão", label: (agent: string, model: string) => `Modelo do ${agent}: ${model}` },
+  es: { default: "Modelo predeterminado", label: (agent: string, model: string) => `Modelo de ${agent}: ${model}` },
+});
 
 /**
  * O modelo do agente, escolhido no próprio chat. Sem `value`, o agente usa o padrão dele. A lista vem do agente; um
@@ -16,12 +23,12 @@ export function ModelPicker({ agent, value, onChange, disabled = false }: { agen
   const models = known?.models ?? [];
   const options = value && !models.some(m => m.id === value) ? [{ id: value, name: value, description: null }, ...models] : models;
   const selected = value ?? known?.defaultModel ?? undefined;
-  const name = options.find(m => m.id === selected)?.name ?? selected ?? "Modelo padrão";
+  const name = options.find(m => m.id === selected)?.name ?? selected ?? t().default;
   if (!info) return null;
 
   return (
     <SelectPrimitive.Root value={selected ?? ""} onValueChange={onChange} disabled={disabled || models.length === 0}>
-      <SelectPrimitive.Trigger className={styles.trigger} aria-label={`Modelo do ${info.name}: ${name}`}>
+      <SelectPrimitive.Trigger className={styles.trigger} aria-label={t().label(info.name, name)}>
         <AgentLogo agent={info} size={20} />
         <span className={styles.name}>{name}</span>
         <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" className={styles.chevron} />

@@ -27,12 +27,12 @@ describe("matchesApproved", () => {
 
 describe("approvalFor", () => {
   it("mostra cada origem e avisa quando é uma pasta inteira", () => {
-    const card = approvalFor("files_copy", { arquivos: ["C:\\Users\\ana\\Fotos", "C:\\Users\\ana\\nota.txt"], destino: "E:\\Backup" }, "doable-files");
+    const card = approvalFor("files_copy", { arquivos: ["C:\\Users\\ana\\Fotos", "C:\\Users\\ana\\nota.txt"], destino: "E:\\Backup" }, "opendoo-files");
     expect(card?.title).toBe("Copiar 2 itens para Backup");
     expect(card?.detail).toContain("Destino: E:\\Backup.");
     expect(card?.detail).toContain("pasta inteira");
     expect(card?.items?.map(i => i.label)).toEqual(["Pasta Fotos", "nota.txt"]);
-    expect(card?.same?.key).toBe("mcp:doable-files:files_copy");
+    expect(card?.same?.key).toBe("mcp:opendoo-files:files_copy");
   });
 
   it("descreve o lembrete com data, hora e repetição", () => {

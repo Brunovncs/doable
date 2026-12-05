@@ -11,13 +11,13 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::{
-    arg_list, arg_str, canonical, forbidden_place, home, is_cloud_only, is_link, is_private_config, is_within, local_real, mb, reaches_network, readable, tidy,
-    user_folder, user_path, walk_tree,
+    arg_list, arg_str, canonical, forbidden_place, home, is_cloud_only, is_link, is_network, is_private_config, is_within, local_real, mb, reaches_network,
+    readable, tidy, user_folder, user_path, walk_tree,
 };
 
 const DUPLICATES_BUDGET: Duration = Duration::from_secs(60);
 const SHOWN_GROUPS: usize = 40;
-/// Teto de uma cópia: abaixo dos 5 minutos que o Doable espera por uma ferramenta, para a resposta chegar.
+/// Teto de uma cópia: abaixo dos 5 minutos que o OpenDoo espera por uma ferramenta, para a resposta chegar.
 const COPY_BUDGET: Duration = Duration::from_secs(240);
 
 /// O SHA-256 do arquivo. `None` se o prazo acabar no meio (um vídeo de vários GB pode levar mais que o prazo inteiro).
@@ -111,13 +111,18 @@ pub fn duplicates(args: &Value) -> Result<Value, String> {
         for raw in &asked {
             match readable(raw) {
                 Ok(p) if p.is_dir() => roots.push(p),
-                Ok(p) => skipped.push(json!({ "pasta": tidy(&p), "motivo": "não é uma pasta" })),
+                Ok(p) => skipped.push(json!({ "pasta": tidy(&p), "motivo": tr!("not a folder", "não é uma pasta", "no es una carpeta") })),
                 Err(e) => skipped.push(json!({ "pasta": raw, "motivo": e })),
             }
         }
     }
     if roots.is_empty() {
-        return Err("Nenhuma das pastas pedidas pode ser analisada.".into());
+        return Err(tr!(
+            "None of the requested folders can be checked.",
+            "Nenhuma das pastas pedidas pode ser analisada.",
+            "Ninguna de las carpetas pedidas se puede analizar."
+        )
+        .into());
     }
 
     // Pastas que se sobrepõem (Documentos dentro do OneDrive, por exemplo) não contam o mesmo arquivo duas vezes.
@@ -200,13 +205,21 @@ pub fn duplicates(args: &Value) -> Result<Value, String> {
     Ok(json!({
         "pastas": roots.iter().map(|p| tidy(p)).collect::<Vec<_>>(),
         "pastas_ignoradas": skipped,
-        "fora_da_analise": "pastas ocultas, AppData, node_modules e caches de programas",
+        "fora_da_analise": tr!(
+            "hidden folders, AppData, node_modules and program caches",
+            "pastas ocultas, AppData, node_modules e caches de programas",
+            "carpetas ocultas, AppData, node_modules y cachés de programas"
+        ),
         "itens_privados_pulados": end.private_skipped,
         "tamanho_minimo_mb": min_mb,
         "arquivos_analisados": files,
         "arquivos_so_na_nuvem": cloud_files,
         "provaveis_copias_nao_conferidas": unverified,
-        "sobre_as_nao_conferidas": "Envolvem arquivos que estão só na nuvem (OneDrive): abrir para comparar o conteúdo baixaria o arquivo inteiro, então foram comparados só pelo nome e pelo tamanho. Não são cópias garantidas.",
+        "sobre_as_nao_conferidas": tr!(
+            "They involve files that are only in the cloud (OneDrive): opening them to compare the contents would download the whole file, so they were compared only by name and size. They are not guaranteed copies.",
+            "Envolvem arquivos que estão só na nuvem (OneDrive): abrir para comparar o conteúdo baixaria o arquivo inteiro, então foram comparados só pelo nome e pelo tamanho. Não são cópias garantidas.",
+            "Incluyen archivos que están solo en la nube (OneDrive): abrirlos para comparar el contenido descargaría el archivo entero, así que se compararon solo por nombre y tamaño. No son copias seguras."
+        ),
         "listagem_completa": listed,
         "segundos_listando": listing_secs,
         "grupos_de_copias": groups.len(),
@@ -216,9 +229,17 @@ pub fn duplicates(args: &Value) -> Result<Value, String> {
         "parcial": !complete,
         "segundos": started.elapsed().as_secs(),
         "observacao": if complete {
-            "Cópias idênticas, conferidas byte a byte (SHA-256). Somente leitura: nada foi apagado."
+            tr!(
+                "Identical copies, checked byte by byte (SHA-256). Read-only: nothing was deleted.",
+                "Cópias idênticas, conferidas byte a byte (SHA-256). Somente leitura: nada foi apagado.",
+                "Copias idénticas, comprobadas byte a byte (SHA-256). Solo lectura: no se borró nada."
+            )
         } else {
-            "A análise passou de 60 segundos e parou no meio: os grupos mostrados são reais, mas pode haver mais cópias. Somente leitura: nada foi apagado."
+            tr!(
+                "The check went past 60 seconds and stopped partway: the groups shown are real, but there may be more copies. Read-only: nothing was deleted.",
+                "A análise passou de 60 segundos e parou no meio: os grupos mostrados são reais, mas pode haver mais cópias. Somente leitura: nada foi apagado.",
+                "El análisis superó los 60 segundos y se detuvo a medias: los grupos mostrados son reales, pero puede haber más copias. Solo lectura: no se borró nada."
+            )
         },
     }))
 }
@@ -228,21 +249,36 @@ pub fn duplicates(args: &Value) -> Result<Value, String> {
 fn recyclable(raw: &str, home: &Path) -> Result<PathBuf, String> {
     let path = user_path(raw);
     if !path.is_absolute() {
-        return Err("preciso do caminho completo".into());
+        return Err(tr!("I need the full path", "preciso do caminho completo", "necesito la ruta completa").into());
     }
     if reaches_network(&path) {
-        return Err("é um caminho de rede (ou passa por um link que leva à rede)".into());
+        return Err(tr!(
+            "it's a network path (or goes through a link that leads to the network)",
+            "é um caminho de rede (ou passa por um link que leva à rede)",
+            "es una ruta de red (o pasa por un enlace que lleva a la red)"
+        )
+        .into());
     }
-    let meta = std::fs::symlink_metadata(&path).map_err(|_| "não achei o arquivo".to_owned())?;
+    let meta = std::fs::symlink_metadata(&path).map_err(|_| tr!("couldn't find the file", "não achei o arquivo", "no encontré el archivo").to_owned())?;
     if meta.is_dir() || is_link(&meta) {
-        return Err("não é um arquivo (pastas e atalhos de pasta não vão para a Lixeira por aqui)".into());
+        return Err(tr!(
+            "it's not a file (folders and folder shortcuts don't go to the Recycle Bin this way)",
+            "não é um arquivo (pastas e atalhos de pasta não vão para a Lixeira por aqui)",
+            "no es un archivo (las carpetas y los accesos directos a carpetas no van a la Papelera de reciclaje por aquí)"
+        )
+        .into());
     }
     let real = canonical(&path).map_err(|e| e.to_string())?;
     if !is_within(&real, home) {
-        return Err("está fora da sua pasta de usuário".into());
+        return Err(tr!("it's outside your user folder", "está fora da sua pasta de usuário", "está fuera de tu carpeta de usuario").into());
     }
     if is_private_config(&real, home) {
-        return Err("está em AppData ou numa pasta oculta, onde ficam as configurações dos programas".into());
+        return Err(tr!(
+            "it's in AppData or in a hidden folder, where programs keep their settings",
+            "está em AppData ou numa pasta oculta, onde ficam as configurações dos programas",
+            "está en AppData o en una carpeta oculta, donde los programas guardan su configuración"
+        )
+        .into());
     }
     Ok(real)
 }
@@ -265,32 +301,56 @@ fn recycle(path: &Path) -> Result<(), String> {
     let mut op = SHFILEOPSTRUCTW { wFunc: FO_DELETE, pFrom: PCWSTR(from.as_ptr()), fFlags: flags.0 as u16, ..Default::default() };
     let code = unsafe { SHFileOperationW(&mut op) };
     if op.fAnyOperationsAborted.as_bool() {
-        return Err("cancelado (o arquivo não cabia na Lixeira e não foi apagado)".into());
+        return Err(tr!(
+            "canceled (the file didn't fit in the Recycle Bin and wasn't deleted)",
+            "cancelado (o arquivo não cabia na Lixeira e não foi apagado)",
+            "cancelado (el archivo no cabía en la Papelera de reciclaje y no se borró)"
+        )
+        .into());
     }
     if code != 0 {
         return Err(match code {
-            0x20 | 0x05 => "o arquivo está aberto em outro programa ou sem permissão".into(),
-            other => format!("o Windows recusou (código {other:#x})"),
+            0x20 | 0x05 => tr!(
+                "the file is open in another program or there's no permission",
+                "o arquivo está aberto em outro programa ou sem permissão",
+                "el archivo está abierto en otro programa o no hay permiso"
+            )
+            .into(),
+            other => tr!(
+                format!("Windows refused (code {other:#x})"),
+                format!("o Windows recusou (código {other:#x})"),
+                format!("Windows lo rechazó (código {other:#x})")
+            ),
         });
     }
     if path.exists() {
-        return Err("o Windows não moveu o arquivo".into());
+        return Err(tr!("Windows didn't move the file", "o Windows não moveu o arquivo", "Windows no movió el archivo").into());
     }
     Ok(())
 }
 
 #[cfg(not(windows))]
 fn recycle(_: &Path) -> Result<(), String> {
-    Err("Disponível só no Windows nesta versão.".into())
+    Err(tr!("Only available on Windows in this version.", "Disponível só no Windows nesta versão.", "Disponible solo en Windows en esta versión.").into())
 }
 
 pub fn to_recycle_bin(args: &Value) -> Result<Value, String> {
     let files = arg_list(args, "arquivos");
     if files.is_empty() {
-        return Err("Falta o argumento \"arquivos\": a lista de arquivos a mandar para a Lixeira.".into());
+        return Err(tr!(
+            "Missing argument \"arquivos\": the list of files to send to the Recycle Bin.",
+            "Falta o argumento \"arquivos\": a lista de arquivos a mandar para a Lixeira.",
+            "Falta el argumento \"arquivos\": la lista de archivos para enviar a la Papelera de reciclaje."
+        )
+        .into());
     }
     if files.len() > 500 {
-        return Err("São muitos arquivos de uma vez: mande no máximo 500 por chamada.".into());
+        return Err(tr!(
+            "That's too many files at once: send at most 500 per call.",
+            "São muitos arquivos de uma vez: mande no máximo 500 por chamada.",
+            "Son demasiados archivos a la vez: envía como máximo 500 por llamada."
+        )
+        .into());
     }
     let home = canonical(&home()).unwrap_or_else(|_| home());
     let mut moved = vec![];
@@ -320,13 +380,19 @@ pub fn to_recycle_bin(args: &Value) -> Result<Value, String> {
         "quantidade_movida": moved.len(),
         "liberado_mb": mb(bytes),
         "falhas": failed,
-        "observacao": "Os arquivos foram para a Lixeira, não apagados de vez: dá para restaurar por lá. O espaço só volta quando a Lixeira for esvaziada.",
+        "observacao": tr!(
+            "The files went to the Recycle Bin, not deleted for good: you can restore them from there. The space only comes back when the Recycle Bin is emptied.",
+            "Os arquivos foram para a Lixeira, não apagados de vez: dá para restaurar por lá. O espaço só volta quando a Lixeira for esvaziada.",
+            "Los archivos fueron a la Papelera de reciclaje, no se borraron para siempre: puedes restaurarlos desde ahí. El espacio solo se recupera cuando se vacía la Papelera de reciclaje."
+        ),
     });
     if !cloud.is_empty() {
         out["estavam_so_na_nuvem"] = json!(cloud);
-        out["sobre_a_nuvem"] = json!(
-            "Estes arquivos estavam só no OneDrive, sem cópia neste computador: vão para a Lixeira do OneDrive (em onedrive.com), onde dá para restaurar por um tempo, e não liberam espaço no disco."
-        );
+        out["sobre_a_nuvem"] = json!(tr!(
+            "These files were only in OneDrive, with no copy on this computer: they go to the OneDrive Recycle Bin (at onedrive.com), where you can restore them for a while, and they don't free up disk space.",
+            "Estes arquivos estavam só no OneDrive, sem cópia neste computador: vão para a Lixeira do OneDrive (em onedrive.com), onde dá para restaurar por um tempo, e não liberam espaço no disco.",
+            "Estos archivos estaban solo en OneDrive, sin copia en esta computadora: van a la Papelera de reciclaje de OneDrive (en onedrive.com), donde se pueden restaurar por un tiempo, y no liberan espacio en el disco."
+        ));
     }
     Ok(out)
 }
@@ -398,7 +464,10 @@ fn make_dir(src: &Path, target: PathBuf, stats: &mut CopyStats) -> Option<PathBu
     let mut target = target;
     if std::fs::symlink_metadata(&target).is_ok_and(|m| !m.is_dir()) {
         let Some(free) = free_name(&target) else {
-            stats.fail(src, "não achei um nome livre no destino");
+            stats.fail(
+                src,
+                tr!("couldn't find a free name at the destination", "não achei um nome livre no destino", "no encontré un nombre libre en el destino"),
+            );
             return None;
         };
         if stats.renamed.len() < 30 {
@@ -407,7 +476,14 @@ fn make_dir(src: &Path, target: PathBuf, stats: &mut CopyStats) -> Option<PathBu
         target = free;
     }
     if let Err(e) = std::fs::create_dir_all(&target) {
-        stats.fail(src, format!("não consegui criar a pasta no destino: {e}"));
+        stats.fail(
+            src,
+            tr!(
+                format!("couldn't create the folder at the destination: {e}"),
+                format!("não consegui criar a pasta no destino: {e}"),
+                format!("no pude crear la carpeta en el destino: {e}")
+            ),
+        );
         return None;
     }
     stats.folders += 1;
@@ -481,9 +557,16 @@ fn copy_file(src: &Path, meta: &std::fs::Metadata, dest_dir: &Path, stats: &mut 
 /// origem: links não são seguidos e AppData, pastas ocultas, `.ssh` e afins ficam de fora (com `~` como origem, a
 /// cópia passaria por todas elas).
 fn copy_into(src: &Path, dest_dir: &Path, stats: &mut CopyStats, deadline: Instant) {
-    let Ok(meta) = std::fs::symlink_metadata(src) else { return stats.fail(src, "não achei") };
+    let Ok(meta) = std::fs::symlink_metadata(src) else { return stats.fail(src, tr!("not found", "não achei", "no lo encontré")) };
     if is_link(&meta) {
-        return stats.fail(src, "é um atalho de pasta (link); não sigo links");
+        return stats.fail(
+            src,
+            tr!(
+                "it's a folder shortcut (link); I don't follow links",
+                "é um atalho de pasta (link); não sigo links",
+                "es un acceso directo a carpeta (enlace); no sigo enlaces"
+            ),
+        );
     }
     if !meta.is_dir() {
         return copy_file(src, &meta, dest_dir, stats, deadline);
@@ -521,15 +604,43 @@ fn is_startup(dest: &Path) -> bool {
 /// para a rede), não é a pasta Inicializar e fica onde as ferramentas podem mexer (fora do sistema, de AppData e
 /// das pastas ocultas e privadas, também em outros discos).
 fn copy_destination(raw: &str) -> Result<PathBuf, String> {
-    let dest = local_real(raw).map_err(|e| if e.starts_with("Não achei") { format!("A pasta de destino {} não existe.", tidy(&user_path(raw))) } else { e })?;
+    let path = user_path(raw);
+    // O mesmo caso do "Não achei" de local_real: caminho completo, local, que não existe.
+    let missing = || path.is_absolute() && !is_network(&path) && !reaches_network(&path) && canonical(&path).is_err();
+    let dest = local_real(raw).map_err(|e| {
+        if missing() {
+            let path = tidy(&path);
+            tr!(
+                format!("The destination folder {path} doesn't exist."),
+                format!("A pasta de destino {path} não existe."),
+                format!("La carpeta de destino {path} no existe.")
+            )
+        } else {
+            e
+        }
+    })?;
     if !dest.is_dir() {
-        return Err(format!("O destino {} não é uma pasta.", tidy(&dest)));
+        let dest = tidy(&dest);
+        return Err(tr!(
+            format!("The destination {dest} is not a folder."),
+            format!("O destino {dest} não é uma pasta."),
+            format!("El destino {dest} no es una carpeta.")
+        ));
     }
     if is_startup(&dest) {
-        return Err("Por segurança, não copio nada para a pasta Inicializar do Windows: o que fica lá abre sozinho toda vez que o computador liga.".into());
+        return Err(tr!(
+            "For safety, I don't copy anything into the Windows Startup folder: whatever is there opens by itself every time the computer starts.",
+            "Por segurança, não copio nada para a pasta Inicializar do Windows: o que fica lá abre sozinho toda vez que o computador liga.",
+            "Por seguridad, no copio nada en la carpeta Inicio de Windows: lo que está ahí se abre solo cada vez que se enciende la computadora."
+        )
+        .into());
     }
     if let Some(why) = forbidden_place(&dest) {
-        return Err(format!("Por segurança, não copio nada para {why}."));
+        return Err(tr!(
+            format!("For safety, I don't copy anything into {why}."),
+            format!("Por segurança, não copio nada para {why}."),
+            format!("Por seguridad, no copio nada en {why}.")
+        ));
     }
     Ok(dest)
 }
@@ -537,7 +648,12 @@ fn copy_destination(raw: &str) -> Result<PathBuf, String> {
 pub fn copy(args: &Value) -> Result<Value, String> {
     let sources = arg_list(args, "arquivos");
     if sources.is_empty() {
-        return Err("Falta o argumento \"arquivos\": os arquivos ou pastas a copiar.".into());
+        return Err(tr!(
+            "Missing argument \"arquivos\": the files or folders to copy.",
+            "Falta o argumento \"arquivos\": os arquivos ou pastas a copiar.",
+            "Falta el argumento \"arquivos\": los archivos o carpetas que se van a copiar."
+        )
+        .into());
     }
     let dest = copy_destination(arg_str(args, "destino")?)?;
     let mut stats = CopyStats::default();
@@ -561,7 +677,14 @@ fn copy_paths_until(sources: &[PathBuf], dest: &Path, mut stats: CopyStats, dead
     let started = Instant::now();
     for src in sources {
         if src.is_dir() && is_within(dest, src) {
-            stats.fail(src, "o destino fica dentro desta pasta; copiar daria uma volta sem fim");
+            stats.fail(
+                src,
+                tr!(
+                    "the destination is inside this folder; copying would loop forever",
+                    "o destino fica dentro desta pasta; copiar daria uma volta sem fim",
+                    "el destino está dentro de esta carpeta; copiar daría vueltas sin fin"
+                ),
+            );
             continue;
         }
         if stats.timed_out {
@@ -569,14 +692,31 @@ fn copy_paths_until(sources: &[PathBuf], dest: &Path, mut stats: CopyStats, dead
         }
         copy_into(src, dest, &mut stats, deadline);
     }
-    let mut note = "Nada foi sobrescrito: o que já existia igual no destino foi pulado, e o que tinha o mesmo nome mas era diferente ganhou um \" (2)\" no nome. Os originais continuam onde estavam.".to_owned();
+    let mut note = tr!(
+        "Nothing was overwritten: whatever already existed unchanged at the destination was skipped, and anything with the same name but different content got a \" (2)\" added to its name. The originals are still where they were.",
+        "Nada foi sobrescrito: o que já existia igual no destino foi pulado, e o que tinha o mesmo nome mas era diferente ganhou um \" (2)\" no nome. Os originais continuam onde estavam.",
+        "No se sobrescribió nada: lo que ya existía igual en el destino se omitió, y lo que tenía el mismo nombre pero era distinto recibió un \" (2)\" en el nombre. Los originales siguen donde estaban."
+    )
+    .to_owned();
     if stats.private_skipped > 0 || stats.links_skipped > 0 {
-        note.push_str(" Pastas privadas (AppData, ocultas, .ssh e afins) e links ficaram de fora de propósito.");
+        note.push_str(tr!(
+            " Private folders (AppData, hidden, .ssh and the like) and links were left out on purpose.",
+            " Pastas privadas (AppData, ocultas, .ssh e afins) e links ficaram de fora de propósito.",
+            " Las carpetas privadas (AppData, ocultas, .ssh y similares) y los enlaces quedaron fuera a propósito."
+        ));
     }
     if stats.timed_out {
-        note = format!(
-            "A cópia passou de {} minutos e parou no meio, para não travar as outras ferramentas. O que já foi copiado está no destino; chame files_copy de novo com os mesmos argumentos para continuar (o que já está lá é pulado). {note}",
-            COPY_BUDGET.as_secs() / 60
+        let minutes = COPY_BUDGET.as_secs() / 60;
+        note = tr!(
+            format!(
+                "The copy went past {minutes} minutes and stopped partway, so it wouldn't hold up the other tools. What was already copied is at the destination; call files_copy again with the same arguments to continue (whatever is already there is skipped). {note}"
+            ),
+            format!(
+                "A cópia passou de {minutes} minutos e parou no meio, para não travar as outras ferramentas. O que já foi copiado está no destino; chame files_copy de novo com os mesmos argumentos para continuar (o que já está lá é pulado). {note}"
+            ),
+            format!(
+                "La copia superó los {minutes} minutos y se detuvo a medias, para no trabar las otras herramientas. Lo que ya se copió está en el destino; llama a files_copy de nuevo con los mismos argumentos para continuar (lo que ya está ahí se omite). {note}"
+            )
         );
     }
     json!({
@@ -600,7 +740,7 @@ mod tests {
     use super::*;
 
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("doable-test-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("opendoo-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -672,15 +812,15 @@ mod tests {
         if let Ok(appdata) = std::env::var("APPDATA") {
             let startup = Path::new(&appdata).join(r"Microsoft\Windows\Start Menu\Programs\Startup");
             if startup.is_dir() {
-                assert!(copy_destination(&startup.to_string_lossy()).unwrap_err().contains("Inicializar"));
+                assert!(copy_destination(&startup.to_string_lossy()).unwrap_err().contains("Startup"));
             }
             assert!(copy_destination(&appdata).is_err());
         }
-        assert!(copy_destination(r"\\servidor\pasta").unwrap_err().contains("rede"));
+        assert!(copy_destination(r"\\servidor\pasta").unwrap_err().contains("network"));
         assert!(copy_destination("~/.ssh").is_err());
         assert!(copy_destination("relativo").is_err());
         let windir = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-        assert!(copy_destination(&windir).unwrap_err().contains("sistema"));
+        assert!(copy_destination(&windir).unwrap_err().contains("system"));
         assert!(copy_destination("~").is_ok());
     }
 
@@ -724,7 +864,7 @@ mod tests {
         assert!(recyclable("~", &home).is_err());
         assert!(recyclable("~/AppData/Local/naoexiste.txt", &home).is_err());
         // O temp fica em AppData: mesmo um arquivo de verdade lá é recusado.
-        let temp = std::env::temp_dir().join(format!("doable-recycle-{}.txt", std::process::id()));
+        let temp = std::env::temp_dir().join(format!("opendoo-recycle-{}.txt", std::process::id()));
         std::fs::write(&temp, b"x").unwrap();
         if is_within(&canonical(&temp).unwrap(), &home) {
             assert!(recyclable(&temp.to_string_lossy(), &home).unwrap_err().contains("AppData"));

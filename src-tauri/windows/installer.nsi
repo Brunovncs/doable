@@ -1,14 +1,17 @@
-; Instalador do Doable para Windows. Parte do modelo do Tauri (tauri-cli 2.12.4, crates/tauri-bundler/src/bundle/
+; Instalador do OpenDoo para Windows. Parte do modelo do Tauri (tauri-cli 2.12.4, crates/tauri-bundler/src/bundle/
 ; windows/nsis/installer.nsi), que o Tauri preenche e compila com o NSIS. Mudanças em relação a ele, no estilo dos
 ; instaladores do Ciranda e do OpenController:
 ;
-;   - instala o programa para o computador todo em C:\Program Files\Doable (pede administrador); os dados continuam
-;     por usuário em %LOCALAPPDATA%\app.doable.desktop. Uma instalação que já existe é atualizada no lugar, sem
+;   - instala o programa para o computador todo em C:\Program Files\OpenDoo (pede administrador); os dados continuam
+;     por usuário em %LOCALAPPDATA%\app.opendoo.desktop. Uma instalação que já existe é atualizada no lugar, sem
 ;     perguntar a pasta nem oferecer "desinstalar antes", e uma antiga por usuário (a v0.1.0) é removida e trocada;
-;   - a última tela pergunta se adiciona o Doable ao menu Iniciar e à área de trabalho, e se abre o app. Reinstalar
+;   - a última tela pergunta se adiciona o OpenDoo ao menu Iniciar e à área de trabalho, e se abre o app. Reinstalar
 ;     respeita a escolha nova: o atalho desmarcado sai;
 ;   - o desinstalador pergunta o que fazer com os dados, numa tela com as duas opções explicadas;
-;   - textos revisados em PortugueseBR.nsh e English.nsh.
+;   - textos revisados em PortugueseBR.nsh e English.nsh;
+;   - visual próprio (opendoo-ui.nsh): uma janela pequena, escura e sem moldura, com a tecla do OpenDoo, que aperta sem
+;     parar enquanto instala, com uma barra fina embaixo, no lugar das telas do assistente. O desinstalador continua
+;     com elas.
 ;
 ; O updater do app roda este mesmo instalador com /P /R /UPDATE: sem telas, sem mexer nos atalhos, e abre o app de
 ; novo no fim. Essas opções de linha de comando são as do modelo e precisam continuar funcionando.
@@ -38,10 +41,6 @@ ManifestDPIAwareness PerMonitorV2
 !include "Win\Propkey.nsh"
 !include "Win\RestartManager.nsh"
 
-{{#if installer_hooks}}
-!include "{{installer_hooks}}"
-{{/if}}
-
 !define WEBVIEW2APPGUID "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 
 !define MANUFACTURER "{{manufacturer}}"
@@ -52,7 +51,6 @@ ManifestDPIAwareness PerMonitorV2
 !define INSTALLMODE "{{install_mode}}"
 !define LICENSE "{{license}}"
 !define INSTALLERICON "{{installer_icon}}"
-!define SIDEBARIMAGE "{{sidebar_image}}"
 !define HEADERIMAGE "{{header_image}}"
 !define UNINSTALLERICON "{{uninstaller_icon}}"
 !define UNINSTALLERHEADERIMAGE "{{uninstaller_header_image}}"
@@ -81,6 +79,13 @@ ManifestDPIAwareness PerMonitorV2
 !define STARTMENULINK "$SMPROGRAMS\${PRODUCTNAME}.lnk"
 !define DESKTOPLINK "$DESKTOP\${PRODUCTNAME}.lnk"
 
+; O nome do app até a 0.3.0. Uma instalação do Doable é trocada por esta (RemoveLegacyInstall); os dados mudam de
+; pasta quando o OpenDoo abre (src-tauri/src/legacy.rs).
+!define LEGACYNAME "Doable"
+!define LEGACYUNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${LEGACYNAME}"
+!define LEGACYMANUKEY "Software\${LEGACYNAME}"
+!define LEGACYPRODUCTKEY "${LEGACYMANUKEY}\${LEGACYNAME}"
+
 !if "${INSTALLMODE}" != "perMachine"
   !error "Este modelo instala para o computador todo (bundle > windows > nsis > installMode = perMachine)."
 !endif
@@ -88,7 +93,7 @@ ManifestDPIAwareness PerMonitorV2
 Var PassiveMode
 Var UpdateMode
 Var NoShortcutMode
-; 1 quando o Doable já estava instalado: atualiza no lugar, e a última tela começa com os atalhos que existem.
+; 1 quando o OpenDoo já estava instalado: atualiza no lugar, e a última tela começa com os atalhos que existem.
 Var Installed
 ; Instalação antiga só para o usuário (HKCU), que esta substitui: desinstalador, pasta e executável dela, e quais
 ; atalhos ela tinha, para recriá-los na instalação nova.
@@ -98,6 +103,9 @@ Var PerUserBinary
 Var HadStartMenu
 Var HadDesktop
 Var Migrated
+; O Doable instalado para o computador todo, que esta instalação substitui: desinstalador e pasta.
+Var LegacyUninstaller
+Var LegacyDir
 
 ; O registro guarda caminhos entre aspas.
 !macro Unquote VAR
@@ -107,9 +115,16 @@ Var Migrated
   ${EndIf}
 !macroend
 
+; As telas do instalador: bundle > windows > nsis > installerHooks aponta para windows/opendoo-ui.nsh. Entra aqui, e não
+; no começo como no modelo do Tauri, porque usa os !define e as variáveis acima.
+!include "{{installer_hooks}}"
+
 Name "${PRODUCTNAME}"
+Caption "$(welcomeTitle)"
 BrandingText "${PRODUCTNAME} ${VERSION}"
 OutFile "${OUTFILE}"
+; Terminada a instalação, a tela final aparece sozinha.
+AutoCloseWindow true
 
 ; Só um marcador; a pasta de verdade é decidida em .onInit.
 !define PLACEHOLDER_INSTALL_DIR "placeholder\${PRODUCTNAME}"
@@ -133,18 +148,7 @@ RequestExecutionLevel admin
 !if "${INSTALLERICON}" != ""
   !define MUI_ICON "${INSTALLERICON}"
 !endif
-!if "${SIDEBARIMAGE}" != ""
-  !define MUI_WELCOMEFINISHPAGE_BITMAP "${SIDEBARIMAGE}"
-  !define MUI_UNWELCOMEFINISHPAGE_BITMAP "${SIDEBARIMAGE}"
-  ; Ao lado de sidebar.bmp (100%) ficam as versões para cada escala de tela; ver SidebarForDpi.
-  !searchreplace SIDEBAR120 "${SIDEBARIMAGE}" "sidebar.bmp" "sidebar-120.bmp"
-  !searchreplace SIDEBAR144 "${SIDEBARIMAGE}" "sidebar.bmp" "sidebar-144.bmp"
-  !searchreplace SIDEBAR168 "${SIDEBARIMAGE}" "sidebar.bmp" "sidebar-168.bmp"
-  !searchreplace SIDEBAR192 "${SIDEBARIMAGE}" "sidebar.bmp" "sidebar-192.bmp"
-  !searchreplace SIDEBAR240 "${SIDEBARIMAGE}" "sidebar.bmp" "sidebar-240.bmp"
-  !searchreplace SIDEBAR288 "${SIDEBARIMAGE}" "sidebar.bmp" "sidebar-288.bmp"
-  !define MUI_CUSTOMFUNCTION_GUIINIT SidebarForDpi
-!endif
+!define MUI_CUSTOMFUNCTION_GUIINIT UiGuiInit
 !if "${HEADERIMAGE}" != ""
   !define MUI_HEADERIMAGE
   !define MUI_HEADERIMAGE_BITMAP "${HEADERIMAGE}"
@@ -160,109 +164,55 @@ RequestExecutionLevel admin
 !define MUI_LANGDLL_REGISTRY_KEY "${MANUPRODUCTKEY}"
 !define MUI_LANGDLL_REGISTRY_VALUENAME "Installer Language"
 
-; Telas do instalador
-; 1. Boas-vindas
-!define MUI_WELCOMEPAGE_TITLE "$(welcomeTitle)"
-!define MUI_WELCOMEPAGE_TEXT "$(welcomeText)"
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
-!insertmacro MUI_PAGE_WELCOME
-
-; 2. Licença, se houver
+; Telas do instalador (opendoo-ui.nsh). Sem licença: este modelo não tem tela para ela.
 !if "${LICENSE}" != ""
-  !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
-  !insertmacro MUI_PAGE_LICENSE "${LICENSE}"
+  !error "Este modelo não mostra licença no instalador (bundle > licenseFile)."
 !endif
 
-; 3. Pasta, só na primeira instalação
-!define MUI_PAGE_HEADER_TEXT "$(dirTitle)"
-!define MUI_PAGE_HEADER_SUBTEXT "$(dirSubtitle)"
-!define MUI_DIRECTORYPAGE_TEXT_TOP "$(dirText)"
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassiveOrInstalled
-!insertmacro MUI_PAGE_DIRECTORY
+; 0. Idioma: inglês, português ou espanhol
+Page custom UiLanguage UiLanguageLeave
+; 1. Instalar: nome e, na primeira instalação, a pasta; a versão no canto
+Page custom UiWelcome
+; 2. Instalando: a tecla e a barra
+Page instfiles "" UiInstShow UiInstLeave
+; 3. Pronto: atalhos e abrir o app. As três caixas são lidas juntas em UiFinishLeave, na ordem certa: atalhos
+;    primeiro, app depois.
+Page custom UiFinish UiFinishLeave
 
-; 4. Instalação
-!insertmacro MUI_PAGE_INSTFILES
-
-; 5. Fim: atalhos e abrir o app. O MUI só tem duas caixas na tela final (a de "rodar" e a de "ler o leiame");
-;    as duas viram menu Iniciar e área de trabalho, e a de abrir o app é criada em FinishShow. As três são lidas
-;    juntas em FinishLeave, na ordem certa: atalhos primeiro, app depois.
-Var LaunchCheckbox
-!define MUI_FINISHPAGE_TITLE "$(finishTitle)"
-!define MUI_FINISHPAGE_TEXT "$(finishText)"
-!define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_TEXT "$(addStartMenu)"
-!define MUI_FINISHPAGE_RUN_FUNCTION Nothing
-!define MUI_FINISHPAGE_SHOWREADME
-!define MUI_FINISHPAGE_SHOWREADME_TEXT "$(addDesktop)"
-!define MUI_FINISHPAGE_SHOWREADME_FUNCTION Nothing
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
-!define MUI_PAGE_CUSTOMFUNCTION_SHOW FinishShow
-!define MUI_PAGE_CUSTOMFUNCTION_LEAVE FinishLeave
-!insertmacro MUI_PAGE_FINISH
-
-Function Nothing
+; Sem telas (/P, que o updater usa) as telas 0, 1 e 3 não aparecem; a 2 aparece, com a tecla.
+Function UiSkipPage
+  ${IfThen} $PassiveMode = 1 ${|} Abort ${|}
 FunctionEnd
 
-; O MUI já extraiu a imagem de 100% para $PLUGINSDIR\modern-wizard.bmp e a estica até o tamanho da faixa, que em
-; telas com escala maior fica borrada. Aqui ela é trocada pela feita para a escala da janela, antes da primeira tela.
-!if "${SIDEBARIMAGE}" != ""
-Function SidebarForDpi
-  System::Call 'user32::GetDpiForWindow(p $HWNDPARENT) i .r0'
-  ${If} $0 > 240
-    File "/oname=$PLUGINSDIR\modern-wizard.bmp" "${SIDEBAR288}"
-  ${ElseIf} $0 > 192
-    File "/oname=$PLUGINSDIR\modern-wizard.bmp" "${SIDEBAR240}"
-  ${ElseIf} $0 > 168
-    File "/oname=$PLUGINSDIR\modern-wizard.bmp" "${SIDEBAR192}"
-  ${ElseIf} $0 > 144
-    File "/oname=$PLUGINSDIR\modern-wizard.bmp" "${SIDEBAR168}"
-  ${ElseIf} $0 > 120
-    File "/oname=$PLUGINSDIR\modern-wizard.bmp" "${SIDEBAR144}"
-  ${ElseIf} $0 > 96
-    File "/oname=$PLUGINSDIR\modern-wizard.bmp" "${SIDEBAR120}"
-  ${EndIf}
-FunctionEnd
-!endif
-
-Function FinishShow
-  ; Reinstalando, as caixas mostram o que já existe; na primeira vez, as duas vêm marcadas.
+; Reinstalando, as caixas mostram os atalhos que já existem; na primeira vez, as três vêm marcadas.
+Function UiFinishDefaults
   ${If} $Installed = 1
     ${IfNot} ${FileExists} "${STARTMENULINK}"
-      ${NSD_Uncheck} $mui.FinishPage.Run
+      StrCpy $UiStartMenuOn 0
     ${EndIf}
     ${IfNot} ${FileExists} "${DESKTOPLINK}"
-      ${NSD_Uncheck} $mui.FinishPage.ShowReadme
+      StrCpy $UiDesktopOn 0
     ${EndIf}
   ${ElseIf} $Migrated = 1
-    ${IfThen} $HadStartMenu <> 1 ${|} ${NSD_Uncheck} $mui.FinishPage.Run ${|}
-    ${IfThen} $HadDesktop <> 1 ${|} ${NSD_Uncheck} $mui.FinishPage.ShowReadme ${|}
+    ${IfThen} $HadStartMenu <> 1 ${|} StrCpy $UiStartMenuOn 0 ${|}
+    ${IfThen} $HadDesktop <> 1 ${|} StrCpy $UiDesktopOn 0 ${|}
   ${EndIf}
-
-  ; Mesma coluna e mesmo espaçamento das caixas do MUI (90u e 110u).
-  ${NSD_CreateCheckbox} 120u 130u 195u 10u "$(launchApp)"
-  Pop $LaunchCheckbox
-  SetCtlColors $LaunchCheckbox "${MUI_TEXTCOLOR}" "${MUI_BGCOLOR}"
-  ${NSD_Check} $LaunchCheckbox
 FunctionEnd
 
-Function FinishLeave
-  ${NSD_GetState} $mui.FinishPage.Run $R0
-  ${NSD_GetState} $mui.FinishPage.ShowReadme $R1
-  ${NSD_GetState} $LaunchCheckbox $R2
-
-  ${If} $R0 = ${BST_CHECKED}
+Function UiFinishLeave
+  ${If} $UiStartMenuOn = 1
     Call CreateStartMenuShortcut
   ${Else}
     Call RemoveStartMenuShortcut
   ${EndIf}
 
-  ${If} $R1 = ${BST_CHECKED}
+  ${If} $UiDesktopOn = 1
     Call CreateDesktopShortcut
   ${Else}
     Call RemoveDesktopShortcut
   ${EndIf}
 
-  ${If} $R2 = ${BST_CHECKED}
+  ${If} $UiLaunchOn = 1
     Call RunMainBinary
   ${EndIf}
 FunctionEnd
@@ -357,9 +307,23 @@ Function .onInit
     StrCpy $UpdateMode 1
   ${EndIf}
 
-  !if "${DISPLAYLANGUAGESELECTOR}" == "true"
-    !insertmacro MUI_LANGDLL_DISPLAY
-  !endif
+  ; Idioma: o escolhido na tela de idioma (/LANGID=, quando ela abriu o instalador de novo), senão o da última
+  ; instalação, senão inglês. O idioma do Windows não entra.
+  ${GetOptions} $CMDLINE "/LANGID=" $0
+  ${If} ${Errors}
+    ReadRegStr $0 HKCU "${MANUPRODUCTKEY}" "Installer Language"
+    ${If} $0 == ""
+      ReadRegStr $0 HKCU "${LEGACYPRODUCTKEY}" "Installer Language"
+    ${EndIf}
+  ${Else}
+    StrCpy $UiRelaunched 1
+  ${EndIf}
+  ${If} $0 = 1046
+  ${OrIf} $0 = 1034
+    StrCpy $LANGUAGE $0
+  ${Else}
+    StrCpy $LANGUAGE 1033
+  ${EndIf}
 
   !insertmacro SetContext
 
@@ -370,10 +334,16 @@ Function .onInit
   ${EndIf}
 
   StrCpy $Migrated 0
-  ReadRegStr $PerUserUninstaller HKCU "${UNINSTKEY}" "UninstallString"
+  ; A v0.1.0 ainda se chamava Doable.
+  StrCpy $R1 "${UNINSTKEY}"
+  ReadRegStr $PerUserUninstaller HKCU $R1 "UninstallString"
+  ${If} $PerUserUninstaller == ""
+    StrCpy $R1 "${LEGACYUNINSTKEY}"
+    ReadRegStr $PerUserUninstaller HKCU $R1 "UninstallString"
+  ${EndIf}
   ${If} $PerUserUninstaller != ""
-    ReadRegStr $PerUserDir HKCU "${UNINSTKEY}" "InstallLocation"
-    ReadRegStr $PerUserBinary HKCU "${UNINSTKEY}" "MainBinaryName"
+    ReadRegStr $PerUserDir HKCU $R1 "InstallLocation"
+    ReadRegStr $PerUserBinary HKCU $R1 "MainBinaryName"
     !insertmacro Unquote $PerUserUninstaller
     !insertmacro Unquote $PerUserDir
     ${If} $PerUserDir == ""
@@ -384,11 +354,27 @@ Function .onInit
     ${EndIf}
   ${EndIf}
 
+  ReadRegStr $LegacyUninstaller SHCTX "${LEGACYUNINSTKEY}" "UninstallString"
+  ${If} $LegacyUninstaller != ""
+    ReadRegStr $LegacyDir SHCTX "${LEGACYUNINSTKEY}" "InstallLocation"
+    !insertmacro Unquote $LegacyUninstaller
+    !insertmacro Unquote $LegacyDir
+    ${If} $LegacyDir == ""
+      ${GetParent} $LegacyUninstaller $LegacyDir
+    ${EndIf}
+  ${EndIf}
+
   ; /D=pasta na linha de comando vale mais que tudo; sem ela, a pasta da instalação anterior, e na primeira vez
-  ; C:\Program Files\Doable (o Doable é 64 bits; Program Files (x86) é para programas de 32).
+  ; C:\Program Files\OpenDoo (o OpenDoo é 64 bits; Program Files (x86) é para programas de 32).
   ${If} $INSTDIR == "${PLACEHOLDER_INSTALL_DIR}"
     StrCpy $INSTDIR "$PROGRAMFILES64\${PRODUCTNAME}"
     Call RestorePreviousInstallLocation
+    ; Vindo do Doable: ao lado de onde ele estava (C:\Program Files\Doable vira C:\Program Files\OpenDoo).
+    ${If} $Installed = 0
+    ${AndIf} $LegacyDir != ""
+      ${GetParent} $LegacyDir $R0
+      StrCpy $INSTDIR "$R0\${PRODUCTNAME}"
+    ${EndIf}
   ${EndIf}
 
   ; Sem telas não dá para perguntar: com versões anteriores desligadas, uma instalação silenciosa mais velha para.
@@ -512,6 +498,9 @@ Section Install
   ${If} $PerUserUninstaller != ""
     !insertmacro CheckIfAppIsRunning "$PerUserDir\$PerUserBinary" "${PRODUCTNAME}"
   ${EndIf}
+  ${If} $LegacyUninstaller != ""
+    !insertmacro CheckIfAppIsRunning "$LegacyDir\${LEGACYNAME}.exe" "${LEGACYNAME}"
+  ${EndIf}
 
   File "${MAINBINARYSRCPATH}"
 
@@ -542,9 +531,22 @@ Section Install
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   WriteRegStr SHCTX "${MANUPRODUCTKEY}" "" $INSTDIR
+  ; O idioma escolhido: o OpenDoo abre nele (Language) e a próxima instalação e o desinstalador também (Installer
+  ; Language, o LCID que o Modern UI lê).
+  ${If} $LANGUAGE = 1046
+    WriteRegStr SHCTX "${MANUPRODUCTKEY}" "Language" "pt-BR"
+  ${ElseIf} $LANGUAGE = 1034
+    WriteRegStr SHCTX "${MANUPRODUCTKEY}" "Language" "es"
+  ${Else}
+    WriteRegStr SHCTX "${MANUPRODUCTKEY}" "Language" "en"
+  ${EndIf}
+  WriteRegStr HKCU "${MANUPRODUCTKEY}" "Installer Language" $LANGUAGE
 
   ${If} $PerUserUninstaller != ""
     Call RemovePerUserInstall
+  ${EndIf}
+  ${If} $LegacyUninstaller != ""
+    Call RemoveLegacyInstall
   ${EndIf}
 
   WriteRegStr SHCTX "${UNINSTKEY}" "MainBinaryName" "${MAINBINARYNAME}.exe"
@@ -627,7 +629,7 @@ Section Uninstall
     !insertmacro NSIS_HOOK_PREUNINSTALL
   !endif
 
-  ; Fechar o Doable também encerra os MCPs que ele abriu (mcp.rs põe todos num job do Windows).
+  ; Fechar o OpenDoo também encerra os MCPs que ele abriu (mcp.rs põe todos num job do Windows).
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
   Delete "$INSTDIR\${MAINBINARYNAME}.exe"
@@ -670,7 +672,7 @@ Section Uninstall
 
   DeleteRegKey SHCTX "${UNINSTKEY}"
 
-  ; Remover tudo: configurações, histórico das execuções (o armazenamento do WebView2) e os MCPs que o Doable
+  ; Remover tudo: configurações, histórico das execuções (o armazenamento do WebView2) e os MCPs que o OpenDoo
   ; instalou, com o cache npm deles. Nunca numa atualização.
   ${If} $DeleteAppDataCheckboxState = ${BST_CHECKED}
   ${AndIf} $UpdateMode <> 1
@@ -712,6 +714,51 @@ Function RemovePerUserInstall
     RMDir "$PerUserDir"
   ${EndIf}
   DeleteRegKey HKCU "${UNINSTKEY}"
+  DeleteRegKey HKCU "${LEGACYUNINSTKEY}"
+  StrCpy $Migrated 1
+FunctionEnd
+
+!macro LegacyShortcutsExist
+  ${IfThen} ${FileExists} "$SMPROGRAMS\${LEGACYNAME}.lnk" ${|} StrCpy $HadStartMenu 1 ${|}
+  ${IfThen} ${FileExists} "$DESKTOP\${LEGACYNAME}.lnk" ${|} StrCpy $HadDesktop 1 ${|}
+!macroend
+
+!macro RemoveLegacyShortcut LINK
+  !insertmacro IsShortcutTarget "${LINK}" "$LegacyDir\${LEGACYNAME}.exe"
+  Pop $0
+  ${If} $0 = 1
+    !insertmacro UnpinShortcut "${LINK}"
+    Delete "${LINK}"
+  ${EndIf}
+!macroend
+
+; O Doable sai pelo próprio desinstalador, em silêncio e sem /UPDATE: os atalhos dele vão embora e os dados ficam
+; (só saem com "Remover tudo", que em silêncio não é marcado). Antes, anota os atalhos que existiam, para os do
+; OpenDoo serem os mesmos. O registro dele (pasta e idioma) sai junto: o OpenDoo grava o seu.
+Function RemoveLegacyInstall
+  !insertmacro LegacyShortcutsExist
+  SetShellVarContext current
+  !insertmacro LegacyShortcutsExist
+  SetShellVarContext all
+
+  ${If} ${FileExists} "$LegacyUninstaller"
+    ExecWait '"$LegacyUninstaller" /S _?=$LegacyDir'
+    Delete "$LegacyUninstaller"
+    RMDir "$LegacyDir"
+  ${EndIf}
+  ; Um atalho que o desinstalador não apagou e que abriria o executável que não existe mais.
+  SetShellVarContext current
+  !insertmacro RemoveLegacyShortcut "$SMPROGRAMS\${LEGACYNAME}.lnk"
+  !insertmacro RemoveLegacyShortcut "$DESKTOP\${LEGACYNAME}.lnk"
+  SetShellVarContext all
+  !insertmacro RemoveLegacyShortcut "$SMPROGRAMS\${LEGACYNAME}.lnk"
+  !insertmacro RemoveLegacyShortcut "$DESKTOP\${LEGACYNAME}.lnk"
+
+  DeleteRegKey SHCTX "${LEGACYUNINSTKEY}"
+  DeleteRegKey SHCTX "${LEGACYPRODUCTKEY}"
+  DeleteRegKey /ifempty SHCTX "${LEGACYMANUKEY}"
+  DeleteRegKey HKCU "${LEGACYPRODUCTKEY}"
+  DeleteRegKey /ifempty HKCU "${LEGACYMANUKEY}"
   StrCpy $Migrated 1
 FunctionEnd
 
@@ -719,15 +766,6 @@ Function RestorePreviousInstallLocation
   ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
   StrCmp $4 "" +2 0
     StrCpy $INSTDIR $4
-FunctionEnd
-
-Function SkipIfPassive
-  ${IfThen} $PassiveMode = 1 ${|} Abort ${|}
-FunctionEnd
-
-Function SkipIfPassiveOrInstalled
-  ${IfThen} $PassiveMode = 1 ${|} Abort ${|}
-  ${IfThen} $Installed = 1 ${|} Abort ${|}
 FunctionEnd
 
 Function CreateStartMenuShortcut
@@ -740,7 +778,7 @@ Function CreateDesktopShortcut
   !insertmacro SetLnkAppUserModelId "${DESKTOPLINK}"
 FunctionEnd
 
-; Só apaga atalhos que abrem este Doable; um atalho com o mesmo nome apontando para outro lugar fica.
+; Só apaga atalhos que abrem este OpenDoo; um atalho com o mesmo nome apontando para outro lugar fica.
 !macro REMOVE_SHORTCUT_FUNCTION NAME LINK
   Function ${NAME}
     !insertmacro IsShortcutTarget "${LINK}" "$INSTDIR\${MAINBINARYNAME}.exe"

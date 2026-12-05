@@ -1,8 +1,8 @@
 //! Agentes de IA que a pessoa já tem no computador: Antigravity, Claude Code, Codex, GitHub Copilot, OpenCode e
 //! Cursor.
 //!
-//! O Doable roda o programa oficial, sem modificação, e quem faz o login é o próprio programa, com a conta da
-//! pessoa. O Doable nunca lê, copia ou guarda credenciais: para saber se há login, pergunta ao programa (`claude auth
+//! O OpenDoo roda o programa oficial, sem modificação, e quem faz o login é o próprio programa, com a conta da
+//! pessoa. O OpenDoo nunca lê, copia ou guarda credenciais: para saber se há login, pergunta ao programa (`claude auth
 //! status`, `codex login status`, ou abrir uma sessão ACP). Também nunca usa o agente como "motor de modelo" dentro de
 //! outro loop: entrega a tarefa inteira e mostra o que o agente faz.
 //!
@@ -10,9 +10,9 @@
 //! - ACP (Agent Client Protocol, JSON-RPC por stdio): Antigravity (`agy acp`), Copilot, OpenCode e Cursor. Cada
 //!   comando ou mudança que o agente quer fazer chega como pedido de permissão, e vira um cartão de confirmação.
 //! - Claude Code (`claude -p --output-format stream-json`): o que não é só leitura é recusado pelo próprio Claude Code
-//!   e volta como `permission_denied`. O Doable pede a confirmação e retoma a sessão com a permissão dada.
+//!   e volta como `permission_denied`. O OpenDoo pede a confirmação e retoma a sessão com a permissão dada.
 //! - Codex (`codex exec --json`): roda sempre com o sandbox só de leitura. Mudanças só numa segunda volta, depois da
-//!   confirmação, e só pelas ferramentas de escrita dos MCPs do Doable, que então ficam ligadas.
+//!   confirmação, e só pelas ferramentas de escrita dos MCPs do OpenDoo, que então ficam ligadas.
 
 use std::{
     collections::HashMap,
@@ -92,7 +92,7 @@ enum SignIn {
     Command(&'static [&'static str]),
     /// O método `authenticate` do ACP. No Windows o CLI abre o navegador sozinho.
     Acp(&'static str),
-    /// Sem login no Doable: a conta (plano pago ou chave de um provedor) se configura no próprio OpenCode.
+    /// Sem login no OpenDoo: a conta (plano pago ou chave de um provedor) se configura no próprio OpenCode.
     External,
 }
 
@@ -154,7 +154,7 @@ fn spec(id: AgentId) -> Spec {
             commands: &["opencode"],
             acp_args: &["acp"],
             // Por padrão o OpenCode roda comandos, grava arquivos e abre endereços sem perguntar. Aqui ele pede, e o
-            // pedido vira um cartão de confirmação no Doable. Abrir endereço também: a URL pode levar dados para fora.
+            // pedido vira um cartão de confirmação no OpenDoo. Abrir endereço também: a URL pode levar dados para fora.
             env: &[("OPENCODE_CONFIG_CONTENT", r#"{"permission":{"edit":"ask","bash":"ask","webfetch":"ask"}}"#), ("OPENCODE_DISABLE_AUTOUPDATE", "1")],
             fallbacks: &[r"~\.opencode\bin\opencode.exe", r"%LOCALAPPDATA%\Microsoft\WinGet\Links\opencode.exe", r"%APPDATA%\npm\opencode.cmd"],
             sign_in: SignIn::External,
@@ -215,7 +215,7 @@ fn expand_home(value: &str) -> PathBuf {
     }
 }
 
-/// As pastas do PATH. No Windows inclui o PATH gravado no registro: um CLI instalado com o Doable aberto aparece sem
+/// As pastas do PATH. No Windows inclui o PATH gravado no registro: um CLI instalado com o OpenDoo aberto aparece sem
 /// precisar reiniciar o app.
 fn search_dirs() -> Vec<PathBuf> {
     let mut entries: Vec<String> = std::env::var("PATH").map(|p| std::env::split_paths(&p).map(|d| d.display().to_string()).collect()).unwrap_or_default();
@@ -236,7 +236,7 @@ fn search_dirs() -> Vec<PathBuf> {
     entries.into_iter().map(|e| e.trim().trim_matches('"').to_owned()).filter(|e| !e.is_empty() && seen.insert(e.to_lowercase())).map(PathBuf::from).collect()
 }
 
-/// Primeiro a instalação da própria pessoa (PATH e pastas comuns); se não houver, a cópia que o Doable instalou.
+/// Primeiro a instalação da própria pessoa (PATH e pastas comuns); se não houver, a cópia que o OpenDoo instalou.
 fn find_executable(id: AgentId) -> Option<PathBuf> {
     find_installed(id).or_else(|| crate::agent_install::managed(id).map(|m| m.exe))
 }
@@ -271,7 +271,7 @@ fn command(exe: &Path, id: AgentId) -> Command {
     command_with_path(exe, id, &extra)
 }
 
-/// `extra` vai na frente do PATH: pastas que vêm junto com uma cópia instalada pelo Doable.
+/// `extra` vai na frente do PATH: pastas que vêm junto com uma cópia instalada pelo OpenDoo.
 fn command_with_path(exe: &Path, id: AgentId, extra: &[PathBuf]) -> Command {
     let mut cmd = Command::new(exe);
     for (k, v) in spec(id).env {
@@ -299,7 +299,7 @@ async fn read_version(exe: &Path, id: AgentId) -> Option<String> {
     version_of(&mut cmd).await
 }
 
-/// A versão de um programa recém-baixado, antes de ele virar a cópia do Doable.
+/// A versão de um programa recém-baixado, antes de ele virar a cópia do OpenDoo.
 pub async fn probe_version(exe: &Path, id: AgentId, extra_path: &[PathBuf]) -> Option<String> {
     version_of(&mut command_with_path(exe, id, extra_path)).await
 }
@@ -316,7 +316,7 @@ pub struct Found {
     id: AgentId,
     path: Option<String>,
     version: Option<String>,
-    /// A cópia que o Doable instalou (pode atualizar e remover).
+    /// A cópia que o OpenDoo instalou (pode atualizar e remover).
     managed: bool,
 }
 
@@ -385,7 +385,10 @@ pub async fn agent_status(app: AppHandle, id: AgentId) -> Result<Status, String>
                 status.default_model = current;
             }
             Ok(Err(e)) => status.detail = Some(e),
-            Err(_) => status.detail = Some("A IA demorou demais para responder.".into()),
+            Err(_) => {
+                status.detail =
+                    Some(tr!("The AI took too long to respond.", "A IA demorou demais para responder.", "La IA tardó demasiado en responder.").into())
+            }
         },
     }
     Ok(status)
@@ -398,7 +401,7 @@ async fn claude_status(exe: &Path, id: AgentId, workspace: &Path, status: &mut S
     let (auth, models) = tokio::join!(process::output(&mut cmd, STATUS_TIMEOUT), claude_models(exe, id, workspace));
     (status.models, status.default_model) = models;
     let Some(out) = auth else {
-        status.detail = Some("O Claude Code não respondeu.".into());
+        status.detail = Some(tr!("Claude Code didn't respond.", "O Claude Code não respondeu.", "Claude Code no respondió.").into());
         return;
     };
     match serde_json::from_slice::<Value>(&out.stdout) {
@@ -420,14 +423,14 @@ async fn codex_status(exe: &Path, id: AgentId, workspace: &Path, status: &mut St
     let (auth, models) = tokio::join!(process::output(&mut cmd, STATUS_TIMEOUT), codex_models(exe, id, workspace));
     (status.models, status.default_model) = models;
     let Some(out) = auth else {
-        status.detail = Some("O Codex não respondeu.".into());
+        status.detail = Some(tr!("Codex didn't respond.", "O Codex não respondeu.", "Codex no respondió.").into());
         return;
     };
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     let signed = out.status.success() && text.contains("Logged in");
     status.signed_in = Some(signed);
     if signed {
-        status.plan = Some(if text.contains("ChatGPT") { "ChatGPT".into() } else { "Chave de API".into() });
+        status.plan = Some(if text.contains("ChatGPT") { "ChatGPT".into() } else { tr!("API key", "Chave de API", "Clave de API").into() });
     }
 }
 
@@ -519,7 +522,7 @@ async fn claude_models(exe: &Path, id: AgentId, workspace: &Path) -> (Vec<ModelO
         let mut cmd = command(exe, id);
         cmd.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]).current_dir(workspace);
         let mut child = LineChild::spawn(cmd)?;
-        child.send(&json!({ "type": "control_request", "request_id": "doable-models", "request": { "subtype": "initialize" } })).await?;
+        child.send(&json!({ "type": "control_request", "request_id": "opendoo-models", "request": { "subtype": "initialize" } })).await?;
         child
             .until(|v| {
                 (v["type"] == "control_response")
@@ -547,7 +550,9 @@ async fn codex_models(exe: &Path, id: AgentId, workspace: &Path) -> (Vec<ModelOp
         let mut cmd = command(exe, id);
         cmd.arg("app-server").current_dir(workspace);
         let mut child = LineChild::spawn(cmd)?;
-        child.send(&json!({ "id": 1, "method": "initialize", "params": { "clientInfo": { "name": "doable", "version": env!("CARGO_PKG_VERSION") } } })).await?;
+        child
+            .send(&json!({ "id": 1, "method": "initialize", "params": { "clientInfo": { "name": "opendoo", "version": env!("CARGO_PKG_VERSION") } } }))
+            .await?;
         child.until(|v| (v["id"] == 1).then_some(())).await?;
         child.send(&json!({ "method": "initialized" })).await?;
         let mut all = Vec::new();
@@ -607,14 +612,20 @@ pub struct Usage {
 /// modelo), `account/rateLimits/read` do Codex e `agy usage --json` do Antigravity. Os outros não informam.
 #[tauri::command]
 pub async fn agent_usage(app: AppHandle, id: AgentId) -> Result<Usage, String> {
-    let exe = find_executable(id).ok_or("Esta IA não está instalada neste computador.")?;
+    let exe = find_executable(id).ok_or(not_installed())?;
     let windows = match id {
         AgentId::ClaudeCode => claude_usage(&exe, id, &workspace(&app).await?).await,
         AgentId::Codex => codex_usage(&exe, id, &workspace(&app).await?).await,
         AgentId::Antigravity => agy_usage(&exe, id).await,
         _ => return Ok(Usage::default()),
     };
-    windows.map(|windows| Usage { supported: true, windows }).ok_or_else(|| "A IA não respondeu sobre o uso.".into())
+    windows
+        .map(|windows| Usage { supported: true, windows })
+        .ok_or_else(|| tr!("The AI didn't report its usage.", "A IA não respondeu sobre o uso.", "La IA no informó su uso.").into())
+}
+
+fn not_installed() -> &'static str {
+    tr!("This AI isn't installed on this computer.", "Esta IA não está instalada neste computador.", "Esta IA no está instalada en esta computadora.")
 }
 
 async fn claude_usage(exe: &Path, id: AgentId, workspace: &Path) -> Option<Vec<UsageWindow>> {
@@ -622,7 +633,7 @@ async fn claude_usage(exe: &Path, id: AgentId, workspace: &Path) -> Option<Vec<U
         let mut cmd = command(exe, id);
         cmd.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]).current_dir(workspace);
         let mut child = LineChild::spawn(cmd)?;
-        child.send(&json!({ "type": "control_request", "request_id": "doable-usage", "request": { "subtype": "initialize" } })).await?;
+        child.send(&json!({ "type": "control_request", "request_id": "opendoo-usage", "request": { "subtype": "initialize" } })).await?;
         child.until(|v| (v["type"] == "control_response").then_some(())).await?;
         child.send(&json!({ "type": "user", "message": { "role": "user", "content": "/usage" } })).await?;
         child.until(|v| (v["type"] == "result").then(|| v["result"].as_str().unwrap_or_default().to_owned())).await
@@ -656,7 +667,9 @@ async fn codex_usage(exe: &Path, id: AgentId, workspace: &Path) -> Option<Vec<Us
         let mut cmd = command(exe, id);
         cmd.arg("app-server").current_dir(workspace);
         let mut child = LineChild::spawn(cmd)?;
-        child.send(&json!({ "id": 1, "method": "initialize", "params": { "clientInfo": { "name": "doable", "version": env!("CARGO_PKG_VERSION") } } })).await?;
+        child
+            .send(&json!({ "id": 1, "method": "initialize", "params": { "clientInfo": { "name": "opendoo", "version": env!("CARGO_PKG_VERSION") } } }))
+            .await?;
         child.until(|v| (v["id"] == 1).then_some(())).await?;
         child.send(&json!({ "method": "initialized" })).await?;
         child.send(&json!({ "id": 2, "method": "account/rateLimits/read" })).await?;
@@ -737,7 +750,11 @@ pub enum SignInEvent {
 
 #[tauri::command]
 pub async fn agent_sign_in(app: AppHandle, hub: State<'_, AgentHub>, id: AgentId, api: Option<bool>, on_event: Channel<SignInEvent>) -> Result<(), String> {
-    let exe = find_executable(id).ok_or("O programa não está instalado neste computador.")?;
+    let exe = find_executable(id).ok_or(tr!(
+        "The program isn't installed on this computer.",
+        "O programa não está instalado neste computador.",
+        "El programa no está instalado en esta computadora."
+    ))?;
     let cancel = Arc::new(Notify::new());
     if let Ok(mut map) = hub.sign_ins.lock()
         && let Some(previous) = map.insert(id, cancel.clone())
@@ -748,9 +765,19 @@ pub async fn agent_sign_in(app: AppHandle, hub: State<'_, AgentHub>, id: AgentId
     let result = match spec.sign_in {
         _ if api == Some(true) => match spec.api_sign_in {
             Some(args) => sign_in_command(&exe, id, args, &on_event, &cancel).await,
-            None => Err("Esta IA não tem login com conta da API.".to_owned()),
+            None => Err(tr!(
+                "This AI has no sign-in with an API account.",
+                "Esta IA não tem login com conta da API.",
+                "Esta IA no tiene inicio de sesión con cuenta de API."
+            )
+            .to_owned()),
         },
-        SignIn::External => Err("Esta IA não precisa de login no Doable.".to_owned()),
+        SignIn::External => Err(tr!(
+            "This AI doesn't need to sign in through OpenDoo.",
+            "Esta IA não precisa de login no OpenDoo.",
+            "Esta IA no necesita iniciar sesión en OpenDoo."
+        )
+        .to_owned()),
         SignIn::Command(args) => sign_in_command(&exe, id, args, &on_event, &cancel).await,
         SignIn::Acp(method) => sign_in_acp(&exe, id, method, &workspace(&app).await?, &cancel).await,
     };
@@ -773,7 +800,9 @@ pub async fn agent_sign_in_cancel(hub: State<'_, AgentHub>, id: AgentId) -> Resu
 async fn sign_in_command(exe: &Path, id: AgentId, args: &[&str], on_event: &Channel<SignInEvent>, cancel: &Notify) -> Result<(), String> {
     let mut cmd = command(exe, id);
     cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = Tree::spawn(&mut cmd).map_err(|e| format!("Não consegui abrir o login: {e}"))?;
+    let mut child = Tree::spawn(&mut cmd).map_err(|e| {
+        tr!(format!("Couldn't open the sign-in: {e}"), format!("Não consegui abrir o login: {e}"), format!("No pude abrir el inicio de sesión: {e}"))
+    })?;
     let output = Arc::new(Mutex::new(String::new()));
     if let Some(stdout) = child.stdout.take() {
         watch_sign_in(stdout, output.clone(), on_event.clone());
@@ -786,10 +815,15 @@ async fn sign_in_command(exe: &Path, id: AgentId, args: &[&str], on_event: &Chan
             Ok(Ok(s)) if s.success() => Ok(()),
             Ok(Ok(_)) => {
                 let text = output.lock().map(|o| o.clone()).unwrap_or_default();
-                Err(last_lines(&text).unwrap_or_else(|| "O login não terminou.".into()))
+                Err(last_lines(&text).unwrap_or_else(|| tr!("The sign-in didn't finish.", "O login não terminou.", "El inicio de sesión no terminó.").into()))
             }
             Ok(Err(e)) => Err(e.to_string()),
-            Err(_) => Err("O login passou de 10 minutos e foi cancelado.".into()),
+            Err(_) => Err(tr!(
+                "The sign-in took more than 10 minutes and was canceled.",
+                "O login passou de 10 minutos e foi cancelado.",
+                "El inicio de sesión superó los 10 minutos y se canceló."
+            )
+            .into()),
         },
         _ = cancel.notified() => Err("cancelado".into()),
     }
@@ -820,7 +854,12 @@ async fn sign_in_acp(exe: &Path, id: AgentId, method: &str, workspace: &Path, ca
     let init = rpc.request("initialize", initialize_params(), Duration::from_secs(40)).await.map_err(|e| rpc.text(e))?;
     let offered = init["authMethods"].as_array().is_some_and(|m| m.iter().any(|x| x["id"] == method));
     if !offered {
-        return Err("Esta versão do programa não oferece o login pelo navegador. Atualize o programa e tente de novo.".into());
+        return Err(tr!(
+            "This version of the program doesn't offer sign-in through the browser. Update the program and try again.",
+            "Esta versão do programa não oferece o login pelo navegador. Atualize o programa e tente de novo.",
+            "Esta versión del programa no ofrece el inicio de sesión desde el navegador. Actualiza el programa e inténtalo de nuevo."
+        )
+        .into());
     }
     tokio::select! {
         r = rpc.request("authenticate", json!({ "methodId": method }), SIGN_IN_TIMEOUT) => r.map(|_| ()).map_err(|e| rpc.text(e)),
@@ -832,9 +871,9 @@ async fn sign_in_acp(exe: &Path, id: AgentId, method: &str, workspace: &Path, ca
 /// `https`, e sem passar pelo shell.
 #[tauri::command]
 pub async fn open_link(url: String) -> Result<(), String> {
-    let parsed = url::Url::parse(&url).map_err(|_| "Endereço inválido.".to_owned())?;
+    let parsed = url::Url::parse(&url).map_err(|_| tr!("Invalid address.", "Endereço inválido.", "Dirección no válida.").to_owned())?;
     if parsed.scheme() != "https" || parsed.host_str().is_none() {
-        return Err("Só abro endereços https.".into());
+        return Err(tr!("I only open https addresses.", "Só abro endereços https.", "Solo abro direcciones https.").into());
     }
     #[cfg(windows)]
     {
@@ -863,7 +902,7 @@ pub struct RunRequest {
     prompt: String,
     /// A sessão do agente a continuar (mensagem de acompanhamento ou volta depois de uma confirmação).
     session: Option<String>,
-    /// MCPs do catálogo do Doable entregues ao agente nesta execução.
+    /// MCPs do catálogo do OpenDoo entregues ao agente nesta execução.
     #[serde(default)]
     mcps: Vec<McpSpec>,
     /// Claude Code: ferramentas liberadas (`--allowedTools`), as de leitura dos MCPs e as que a pessoa permitiu.
@@ -873,7 +912,7 @@ pub struct RunRequest {
     /// comandos continua só de leitura.
     #[serde(default)]
     elevated: bool,
-    /// O modelo escolhido no Doable. `None`: o padrão do próprio agente.
+    /// O modelo escolhido no OpenDoo. `None`: o padrão do próprio agente.
     #[serde(default)]
     model: Option<String>,
 }
@@ -983,7 +1022,7 @@ pub struct AgentHub {
 
 #[tauri::command]
 pub async fn agent_run(app: AppHandle, hub: State<'_, AgentHub>, request: RunRequest, on_event: Channel<AgentEvent>) -> Result<RunOutcome, String> {
-    let exe = find_executable(request.agent).ok_or("Esta IA não está instalada neste computador.")?;
+    let exe = find_executable(request.agent).ok_or(not_installed())?;
     let workspace = workspace(&app).await?;
     let servers = mcp_servers(&app, &request.mcps).await?;
     let ctl = Arc::new(RunCtl::new());
@@ -1007,7 +1046,17 @@ pub async fn agent_run(app: AppHandle, hub: State<'_, AgentHub>, request: RunReq
         result = tokio::time::timeout(RUN_TIMEOUT, work) => match result {
             Ok(Ok(o)) => o,
             Ok(Err(e)) => RunOutcome { error: Some(e), ..Default::default() },
-            Err(_) => RunOutcome { error: Some("A IA passou de uma hora sem terminar e foi encerrada.".into()), ..Default::default() },
+            Err(_) => RunOutcome {
+                error: Some(
+                    tr!(
+                        "The AI ran for more than an hour without finishing and was stopped.",
+                        "A IA passou de uma hora sem terminar e foi encerrada.",
+                        "La IA pasó más de una hora sin terminar y se detuvo."
+                    )
+                    .into(),
+                ),
+                ..Default::default()
+            },
         },
         _ = async { ctl.cancelled().await; tokio::time::sleep(CANCEL_DEADLINE).await } => {
             RunOutcome { session: request.session.clone(), ..Default::default() }
@@ -1028,8 +1077,16 @@ pub async fn agent_run(app: AppHandle, hub: State<'_, AgentHub>, request: RunReq
 
 #[tauri::command]
 pub async fn agent_permission(hub: State<'_, AgentHub>, run_id: String, request: u64, allow: bool) -> Result<(), String> {
-    let ctl = hub.runs.lock().ok().and_then(|r| r.get(&run_id).cloned()).ok_or("Esta execução já terminou.")?;
-    let sender = ctl.permissions.lock().ok().and_then(|mut p| p.remove(&request)).ok_or("Este pedido já foi respondido.")?;
+    let ctl = hub.runs.lock().ok().and_then(|r| r.get(&run_id).cloned()).ok_or(tr!(
+        "This run has already finished.",
+        "Esta execução já terminou.",
+        "Esta ejecución ya terminó."
+    ))?;
+    let sender = ctl.permissions.lock().ok().and_then(|mut p| p.remove(&request)).ok_or(tr!(
+        "This request has already been answered.",
+        "Este pedido já foi respondido.",
+        "Esta solicitud ya fue respondida."
+    ))?;
     let _ = sender.send(allow);
     Ok(())
 }
@@ -1044,12 +1101,15 @@ pub async fn agent_cancel(hub: State<'_, AgentHub>, run_id: String) -> Result<()
 
 async fn workspace(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("agent").join("workspace");
-    tokio::fs::create_dir_all(&dir).await.map_err(|e| format!("Não consegui criar {}: {e}", dir.display()))?;
+    tokio::fs::create_dir_all(&dir).await.map_err(|e| {
+        let dir = dir.display();
+        tr!(format!("Couldn't create {dir}: {e}"), format!("Não consegui criar {dir}: {e}"), format!("No pude crear {dir}: {e}"))
+    })?;
     Ok(dir)
 }
 
-/// Um MCP do catálogo como o agente vai rodá-lo. Os de pacote, no Windows, pelo próprio Doable com `--npx` (e não
-/// `cmd /c npx`, que interpretaria `&` e `%` dos caminhos); os embutidos, pelo próprio Doable com `--mcp <grupo>`.
+/// Um MCP do catálogo como o agente vai rodá-lo. Os de pacote, no Windows, pelo próprio OpenDoo com `--npx` (e não
+/// `cmd /c npx`, que interpretaria `&` e `%` dos caminhos); os embutidos, pelo próprio OpenDoo com `--mcp <grupo>`.
 struct Server {
     id: String,
     command: String,
@@ -1089,7 +1149,7 @@ fn initialize_params() -> Value {
     json!({
         "protocolVersion": 1,
         "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false },
-        "clientInfo": { "name": "doable", "title": "Doable", "version": env!("CARGO_PKG_VERSION") },
+        "clientInfo": { "name": "opendoo", "title": "OpenDoo", "version": env!("CARGO_PKG_VERSION") },
     })
 }
 
@@ -1193,7 +1253,7 @@ async fn run_acp(exe: &Path, req: &RunRequest, workspace: &Path, servers: &[Serv
                         outcome.input_tokens = v.pointer("/usage/inputTokens").and_then(Value::as_u64);
                         outcome.output_tokens = v.pointer("/usage/outputTokens").and_then(Value::as_u64);
                         if v["stopReason"] == "refusal" {
-                            outcome.error = Some("A IA recusou a tarefa.".into());
+                            outcome.error = Some(tr!("The AI refused the task.", "A IA recusou a tarefa.", "La IA rechazó la tarea.").into());
                         }
                     }
                     Err(e) if !ctl.is_cancelled() => outcome.error = Some(rpc.error(e)),
@@ -1245,11 +1305,22 @@ async fn open_session(
         };
         match resumed {
             Some(Ok(response)) => return Ok((id.to_owned(), response)),
-            _ => emit(AgentEvent::Notice { text: "Não deu para continuar a conversa anterior; a IA começou uma nova.".into() }),
+            _ => emit(AgentEvent::Notice {
+                text: tr!(
+                    "Couldn't continue the previous conversation; the AI started a new one.",
+                    "Não deu para continuar a conversa anterior; a IA começou uma nova.",
+                    "No se pudo continuar la conversación anterior; la IA empezó una nueva."
+                )
+                .into(),
+            }),
         }
     }
     let created = rpc.request("session/new", json!({ "cwd": workspace, "mcpServers": servers }), Duration::from_secs(120)).await.map_err(|e| rpc.error(e))?;
-    let id = created["sessionId"].as_str().map(str::to_owned).ok_or("A IA não abriu a conversa.")?;
+    let id = created["sessionId"].as_str().map(str::to_owned).ok_or(tr!(
+        "The AI didn't open the conversation.",
+        "A IA não abriu a conversa.",
+        "La IA no abrió la conversación."
+    ))?;
     Ok((id, created))
 }
 
@@ -1258,7 +1329,13 @@ async fn open_session(
 async fn discard_replay(rpc: &Acp, incoming: &mut mpsc::UnboundedReceiver<Incoming>) {
     while let Ok(message) = incoming.try_recv() {
         if let Incoming::Request { id, .. } = message {
-            let _ = rpc.respond_error(id, -32603, "O Doable ainda estava abrindo a sessão.").await;
+            let _ = rpc
+                .respond_error(
+                    id,
+                    -32603,
+                    tr!("OpenDoo was still opening the session.", "O OpenDoo ainda estava abrindo a sessão.", "OpenDoo todavía estaba abriendo la sesión."),
+                )
+                .await;
         }
     }
 }
@@ -1279,7 +1356,14 @@ async fn choose_acp_model(rpc: &Rpc, session: &str, opened: &Value, model: &str,
         _ => rpc.request("session/set_model", json!({ "sessionId": session, "modelId": model }), Duration::from_secs(30)).await,
     };
     if result.is_err() {
-        emit(AgentEvent::Notice { text: "A IA não aceitou o modelo escolhido e usou o padrão.".into() });
+        emit(AgentEvent::Notice {
+            text: tr!(
+                "The AI didn't accept the chosen model and used the default one.",
+                "A IA não aceitou o modelo escolhido e usou o padrão.",
+                "La IA no aceptó el modelo elegido y usó el predeterminado."
+            )
+            .into(),
+        });
     }
 }
 
@@ -1328,7 +1412,17 @@ async fn handle_acp_message(rpc: &Acp, message: Incoming, session: &str, ctl: &R
         Incoming::Notification { .. } => {}
         Incoming::Request { id, method, params } => {
             if method != "session/request_permission" {
-                let _ = rpc.respond_error(id, -32601, "O Doable não oferece este recurso à IA.").await;
+                let _ = rpc
+                    .respond_error(
+                        id,
+                        -32601,
+                        tr!(
+                            "OpenDoo doesn't offer this feature to the AI.",
+                            "O OpenDoo não oferece este recurso à IA.",
+                            "OpenDoo no ofrece esta función a la IA."
+                        ),
+                    )
+                    .await;
                 return;
             }
             let call = &params["toolCall"];
@@ -1375,7 +1469,23 @@ fn acp_title(call: &Value) -> String {
             return clip(text, 140);
         }
     }
-    call["name"].as_str().unwrap_or("Ferramenta").to_owned()
+    call["name"].as_str().unwrap_or(tool_word()).to_owned()
+}
+
+fn tool_word() -> &'static str {
+    tr!("Tool", "Ferramenta", "Herramienta")
+}
+
+fn reading_word() -> &'static str {
+    tr!("Reading", "Lendo", "Leyendo")
+}
+
+fn editing_word() -> &'static str {
+    tr!("Editing", "Alterando", "Modificando")
+}
+
+fn searching_web_word() -> &'static str {
+    tr!("Searching", "Pesquisando", "Buscando")
 }
 
 fn acp_detail(call: &Value) -> Option<String> {
@@ -1398,7 +1508,9 @@ async fn run_claude(
 ) -> Result<RunOutcome, String> {
     // `_config` é apagado quando a execução acaba de qualquer jeito (erro, cancelamento, prazo): tem as variáveis dos MCPs.
     let (mut cmd, _config) = claude_command(exe, req, workspace, servers).await?;
-    let mut child = Tree::spawn(&mut cmd).map_err(|e| format!("Não consegui abrir o Claude Code: {e}"))?;
+    let mut child = Tree::spawn(&mut cmd).map_err(|e| {
+        tr!(format!("Couldn't open Claude Code: {e}"), format!("Não consegui abrir o Claude Code: {e}"), format!("No pude abrir Claude Code: {e}"))
+    })?;
     let stderr = StderrTail::collect(&mut child);
     write_prompt(&mut child, &req.prompt).await;
     let mut stdout = BufReader::new(child.stdout.take().ok_or("sem stdout")?);
@@ -1417,7 +1529,9 @@ async fn run_claude(
     let mut outcome = stream.outcome;
     let exited_ok = finish(&mut child, ctl).await;
     if outcome.text.is_empty() && outcome.error.is_none() && !ctl.is_cancelled() && !exited_ok {
-        outcome.error = Some(tail_summary(&stderr).unwrap_or_else(|| "O Claude Code fechou sem responder.".into()));
+        outcome.error = Some(tail_summary(&stderr).unwrap_or_else(|| {
+            tr!("Claude Code closed without responding.", "O Claude Code fechou sem responder.", "Claude Code se cerró sin responder.").into()
+        }));
     }
     Ok(outcome)
 }
@@ -1428,7 +1542,7 @@ async fn claude_command(exe: &Path, req: &RunRequest, workspace: &Path, servers:
     cmd.args(["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-mode", "default"]);
     if let Some(session) = &req.session {
         if !valid_session(session) {
-            return Err("Sessão inválida.".into());
+            return Err(tr!("Invalid session.", "Sessão inválida.", "Sesión no válida.").into());
         }
         cmd.args(["--resume", session]);
     }
@@ -1507,7 +1621,7 @@ impl ClaudeStream {
                     }
                     let id = block["tool_use_id"].as_str().unwrap_or_default().to_owned();
                     let failed = block["is_error"].as_bool().unwrap_or(false);
-                    let (title, kind) = self.tools.remove(&id).unwrap_or_else(|| ("Ferramenta".into(), "other".into()));
+                    let (title, kind) = self.tools.remove(&id).unwrap_or_else(|| (tool_word().into(), "other".into()));
                     emit(AgentEvent::Tool {
                         id,
                         title,
@@ -1548,10 +1662,29 @@ impl ClaudeStream {
 
 fn claude_error(code: &str) -> String {
     match code {
-        "authentication_failed" => "O Claude pediu login de novo. Entre na sua conta em Sua IA.".into(),
-        "rate_limit" => "Você chegou ao limite de uso do seu plano Claude por agora. Tente de novo mais tarde.".into(),
-        "billing_error" => "O plano da sua conta Claude não cobre este uso.".into(),
-        other => format!("O Claude Code respondeu com erro ({other})."),
+        "authentication_failed" => tr!(
+            "Claude asked you to sign in again. Sign in to your account in Your AI.",
+            "O Claude pediu login de novo. Entre na sua conta em Sua IA.",
+            "Claude pidió iniciar sesión de nuevo. Inicia sesión en tu cuenta en Tu IA."
+        )
+        .into(),
+        "rate_limit" => tr!(
+            "You've reached your Claude plan's usage limit for now. Try again later.",
+            "Você chegou ao limite de uso do seu plano Claude por agora. Tente de novo mais tarde.",
+            "Llegaste al límite de uso de tu plan de Claude por ahora. Inténtalo de nuevo más tarde."
+        )
+        .into(),
+        "billing_error" => tr!(
+            "Your Claude account's plan doesn't cover this usage.",
+            "O plano da sua conta Claude não cobre este uso.",
+            "El plan de tu cuenta de Claude no cubre este uso."
+        )
+        .into(),
+        other => tr!(
+            format!("Claude Code responded with an error ({other})."),
+            format!("O Claude Code respondeu com erro ({other})."),
+            format!("Claude Code respondió con un error ({other}).")
+        ),
     }
 }
 
@@ -1568,10 +1701,12 @@ fn claude_tool(name: &str, input: &Value) -> (String, String) {
     };
     let title = match name {
         "Bash" | "PowerShell" => field("description").or_else(|| field("command")),
-        "Write" | "Edit" | "MultiEdit" | "Read" => field("file_path").map(|p| format!("{} {}", if kind == "read" { "Lendo" } else { "Alterando" }, p)),
-        "Glob" | "Grep" => field("pattern").map(|p| format!("Procurando {p}")),
-        "WebSearch" => field("query").map(|q| format!("Pesquisando {q}")),
-        "WebFetch" => field("url").map(|u| format!("Abrindo {u}")),
+        "Write" | "Edit" | "MultiEdit" | "Read" => {
+            field("file_path").map(|p| format!("{} {}", if kind == "read" { reading_word() } else { editing_word() }, p))
+        }
+        "Glob" | "Grep" => field("pattern").map(|p| tr!(format!("Searching for {p}"), format!("Procurando {p}"), format!("Buscando {p}"))),
+        "WebSearch" => field("query").map(|q| format!("{} {q}", searching_web_word())),
+        "WebFetch" => field("url").map(|u| tr!(format!("Opening {u}"), format!("Abrindo {u}"), format!("Abriendo {u}"))),
         _ => None,
     };
     let fallback = match name.strip_prefix("mcp__") {
@@ -1598,13 +1733,13 @@ fn toml_list<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
     format!("[{}]", items.into_iter().map(toml_str).collect::<Vec<_>>().join(", "))
 }
 
-/// Os MCPs do Doable como `-c mcp_servers.<id>.*` do Codex.
+/// Os MCPs do OpenDoo como `-c mcp_servers.<id>.*` do Codex.
 ///
 /// O Codex roda com `approval_policy="never"`, então o que estiver ligado roda sem perguntar. Na primeira passada
 /// (sem `elevated`) só ficam ligadas as ferramentas de leitura: nos embutidos o servidor nem lista as outras
-/// (`--read-only`) e o `enabled_tools` repete a lista; nos de pacote valem as de leitura que o Doable mandou em
+/// (`--read-only`) e o `enabled_tools` repete a lista; nos de pacote valem as de leitura que o OpenDoo mandou em
 /// `grant` (`mcp__<id>__<ferramenta>`), e sem nenhuma o MCP fica de fora. Depois que a pessoa confirma
-/// (`elevated`), as ferramentas dos MCPs ficam todas ligadas e aprovadas: a confirmação já foi a do Doable. Os MCPs
+/// (`elevated`), as ferramentas dos MCPs ficam todas ligadas e aprovadas: a confirmação já foi a do OpenDoo. Os MCPs
 /// rodam fora do sandbox do Codex (ele os abre como filhos diretos), então o sandbox dos comandos continua só de
 /// leitura e não depende disto.
 fn codex_mcp_overrides(servers: &[Server], grant: &[String], elevated: bool) -> Vec<String> {
@@ -1615,7 +1750,7 @@ fn codex_mcp_overrides(servers: &[Server], grant: &[String], elevated: bool) -> 
         let mut enabled: Vec<String> =
             grant.iter().filter_map(|g| g.strip_prefix(&format!("mcp__{}__", s.id))).filter(|t| valid_tool_rule(t)).map(str::to_owned).collect();
         if let Some(group) = &s.builtin {
-            enabled.extend(crate::doable_mcp::read_only_tools(group).into_iter().map(str::to_owned));
+            enabled.extend(crate::opendoo_mcp::read_only_tools(group).into_iter().map(str::to_owned));
             if !elevated && !args.iter().any(|a| a == "--read-only") {
                 args.push("--read-only".into());
             }
@@ -1662,7 +1797,7 @@ fn codex_command(exe: &Path, req: &RunRequest, workspace: &Path, servers: &[Serv
     }
     if let Some(session) = &req.session {
         if !valid_session(session) {
-            return Err("Sessão inválida.".into());
+            return Err(tr!("Invalid session.", "Sessão inválida.", "Sesión no válida.").into());
         }
         cmd.arg(session);
     }
@@ -1674,14 +1809,15 @@ fn codex_command(exe: &Path, req: &RunRequest, workspace: &Path, servers: &[Serv
 /// Sempre só leitura, mesmo depois da confirmação: o que a pessoa aprovou são as ferramentas dos MCPs (ligadas por
 /// `codex_mcp_overrides`), não comandos livres com escrita no computador. E nunca pede para sair do sandbox: com
 /// `approvals_reviewer = "auto_review"` no config.toml da pessoa, um comando barrado pelo modo só leitura era aprovado
-/// por outra IA e rodava com escrita, sem passar pela confirmação do Doable.
+/// por outra IA e rodava com escrita, sem passar pela confirmação do OpenDoo.
 fn codex_policy() -> [&'static str; 4] {
     ["-c", "sandbox_mode=read-only", "-c", "approval_policy=\"never\""]
 }
 
 async fn run_codex(exe: &Path, req: &RunRequest, workspace: &Path, servers: &[Server], ctl: &RunCtl, emit: &impl Fn(AgentEvent)) -> Result<RunOutcome, String> {
     let mut cmd = codex_command(exe, req, workspace, servers)?;
-    let mut child = Tree::spawn(&mut cmd).map_err(|e| format!("Não consegui abrir o Codex: {e}"))?;
+    let mut child = Tree::spawn(&mut cmd)
+        .map_err(|e| tr!(format!("Couldn't open Codex: {e}"), format!("Não consegui abrir o Codex: {e}"), format!("No pude abrir Codex: {e}")))?;
     let stderr = StderrTail::collect(&mut child);
     write_prompt(&mut child, &req.prompt).await;
     let mut stdout = BufReader::new(child.stdout.take().ok_or("sem stdout")?);
@@ -1700,7 +1836,10 @@ async fn run_codex(exe: &Path, req: &RunRequest, workspace: &Path, servers: &[Se
     let CodexStream { mut outcome, wrote } = stream;
     let exited_ok = finish(&mut child, ctl).await;
     if !wrote && outcome.error.is_none() && !ctl.is_cancelled() && !exited_ok {
-        outcome.error = Some(tail_summary(&stderr).unwrap_or_else(|| "O Codex fechou sem responder.".into()));
+        outcome.error = Some(
+            tail_summary(&stderr)
+                .unwrap_or_else(|| tr!("Codex closed without responding.", "O Codex fechou sem responder.", "Codex se cerró sin responder.").into()),
+        );
     }
     Ok(outcome)
 }
@@ -1784,7 +1923,11 @@ fn codex_error(message: &str) -> String {
     let inner = serde_json::from_str::<Value>(message).ok().and_then(|v| v.pointer("/error/message").and_then(Value::as_str).map(str::to_owned));
     let text = inner.unwrap_or_else(|| message.to_owned());
     if text.contains("not supported when using Codex with a ChatGPT account") {
-        return format!("{text} Troque o modelo no Codex (arquivo config.toml ou o comando /model) por um que o seu plano do ChatGPT inclua.");
+        return tr!(
+            format!("{text} Switch the model in Codex (the config.toml file or the /model command) to one your ChatGPT plan includes."),
+            format!("{text} Troque o modelo no Codex (arquivo config.toml ou o comando /model) por um que o seu plano do ChatGPT inclua."),
+            format!("{text} Cambia el modelo en Codex (el archivo config.toml o el comando /model) por uno que incluya tu plan de ChatGPT.")
+        );
     }
     clip(&text, 400)
 }
@@ -1795,10 +1938,10 @@ fn codex_tool(item: &Value) -> Option<(String, String)> {
         "command_execution" => Some((clip(field("command"), 140), "execute".into())),
         "file_change" => {
             let paths: Vec<&str> = item["changes"].as_array().map(|c| c.iter().filter_map(|x| x["path"].as_str()).collect()).unwrap_or_default();
-            Some((clip(&format!("Alterando {}", paths.join(", ")), 140), "edit".into()))
+            Some((clip(&format!("{} {}", editing_word(), paths.join(", ")), 140), "edit".into()))
         }
         "mcp_tool_call" => Some((format!("{} · {}", field("server"), field("tool").replace('_', " ")), "other".into())),
-        "web_search" => Some((clip(&format!("Pesquisando {}", field("query")), 140), "search".into())),
+        "web_search" => Some((clip(&format!("{} {}", searching_web_word(), field("query")), 140), "search".into())),
         _ => None,
     }
 }
@@ -1816,7 +1959,8 @@ impl Acp {
     fn spawn(exe: &Path, id: AgentId, cwd: &Path) -> Result<(Acp, mpsc::UnboundedReceiver<Incoming>, Tree), String> {
         let mut cmd = command(exe, id);
         cmd.args(spec(id).acp_args).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut tree = Tree::spawn(&mut cmd).map_err(|e| format!("Não consegui abrir a IA: {e}"))?;
+        let mut tree = Tree::spawn(&mut cmd)
+            .map_err(|e| tr!(format!("Couldn't open the AI: {e}"), format!("Não consegui abrir a IA: {e}"), format!("No pude abrir la IA: {e}")))?;
         let stdin = tree.stdin.take().ok_or("sem stdin")?;
         let stdout = tree.stdout.take().ok_or("sem stdout")?;
         let stderr = StderrTail::collect(&mut tree);
@@ -1828,8 +1972,10 @@ impl Acp {
     fn text(&self, e: RpcError) -> String {
         match e {
             RpcError::Closed => self.dead_message(),
-            RpcError::Timeout { method } => format!("A IA não respondeu ({method})."),
-            RpcError::Remote { message, .. } if message.is_empty() => "erro da IA".into(),
+            RpcError::Timeout { method } => {
+                tr!(format!("The AI didn't respond ({method})."), format!("A IA não respondeu ({method})."), format!("La IA no respondió ({method})."))
+            }
+            RpcError::Remote { message, .. } if message.is_empty() => tr!("AI error", "erro da IA", "error de la IA").into(),
             RpcError::Remote { message, .. } => crate::redact::redact(&message),
         }
     }
@@ -1837,15 +1983,20 @@ impl Acp {
     /// Como `text`, mas o pedido de login vira a instrução de entrar de novo.
     fn error(&self, e: RpcError) -> String {
         match &e {
-            RpcError::Remote { code, message } if *code == -32000 || message.to_lowercase().contains("authentication required") => {
-                "A IA pediu login de novo. Entre na sua conta em Sua IA.".into()
-            }
+            RpcError::Remote { code, message } if *code == -32000 || message.to_lowercase().contains("authentication required") => tr!(
+                "The AI asked you to sign in again. Sign in to your account in Your AI.",
+                "A IA pediu login de novo. Entre na sua conta em Sua IA.",
+                "La IA pidió iniciar sesión de nuevo. Inicia sesión en tu cuenta en Tu IA."
+            )
+            .into(),
             _ => self.text(e),
         }
     }
 
     fn dead_message(&self) -> String {
-        tail_summary(&self.stderr).map(|t| format!("A IA fechou: {t}")).unwrap_or_else(|| "A IA fechou sem responder.".into())
+        tail_summary(&self.stderr)
+            .map(|t| tr!(format!("The AI closed: {t}"), format!("A IA fechou: {t}"), format!("La IA se cerró: {t}")))
+            .unwrap_or_else(|| tr!("The AI closed without responding.", "A IA fechou sem responder.", "La IA se cerró sin responder.").into())
     }
 }
 
@@ -1887,7 +2038,7 @@ fn tail_summary(stderr: &StderrTail) -> Option<String> {
 }
 
 fn tail_text(bytes: &[u8]) -> String {
-    last_lines(&String::from_utf8_lossy(bytes)).unwrap_or_else(|| "Sem resposta.".into())
+    last_lines(&String::from_utf8_lossy(bytes)).unwrap_or_else(|| tr!("No response.", "Sem resposta.", "Sin respuesta.").into())
 }
 
 fn text_of(v: &Value) -> String {
@@ -1920,14 +2071,14 @@ mod tests {
         vec![
             Server {
                 id: "arquivos".into(),
-                command: r#"C:\Program Files\Doable\doable.exe"#.into(),
+                command: r#"C:\Program Files\OpenDoo\opendoo.exe"#.into(),
                 args: vec!["--mcp".into(), "files".into()],
                 env: vec![],
                 builtin: Some("files".into()),
             },
             Server {
                 id: "agenticdisk".into(),
-                command: r#"C:\Program Files\Doable\doable.exe"#.into(),
+                command: r#"C:\Program Files\OpenDoo\opendoo.exe"#.into(),
                 args: vec!["--npx".into(), "-y".into(), "agenticdisk".into()],
                 env: vec![("AGENTICDISK_HOME".into(), r"C:\Users\Ana\data".into())],
                 builtin: None,
@@ -1963,7 +2114,7 @@ mod tests {
     #[test]
     fn acp_reads_private_places_only_with_permission() {
         let read = |path: &str| json!({ "kind": "read", "title": "Lendo", "locations": [{ "path": path }], "rawInput": { "path": path } });
-        assert!(acp_passes_alone("read", &read(r"C:\Users\Ana\AppData\Local\Doable\agent\workspace\nota.txt")));
+        assert!(acp_passes_alone("read", &read(r"C:\Users\Ana\AppData\Local\OpenDoo\agent\workspace\nota.txt")));
         assert!(acp_passes_alone("think", &json!({})));
         for private in [
             r"C:\Users\Ana\.ssh\id_ed25519",
@@ -1997,7 +2148,7 @@ mod tests {
         let grant = vec!["mcp__agenticdisk__pc_plan".to_owned(), "mcp__agenticdisk__pc_overview".into(), "Read".into()];
         let first = codex_mcp_overrides(&servers(), &grant, false);
         let has = |list: &[String], line: &str| list.iter().any(|l| l == line);
-        assert!(has(&first, r#"mcp_servers.arquivos.command="C:\\Program Files\\Doable\\doable.exe""#), "{first:#?}");
+        assert!(has(&first, r#"mcp_servers.arquivos.command="C:\\Program Files\\OpenDoo\\opendoo.exe""#), "{first:#?}");
         assert!(has(&first, r#"mcp_servers.arquivos.args=["--mcp", "files", "--read-only"]"#), "{first:#?}");
         assert!(has(&first, r#"mcp_servers.arquivos.enabled_tools=["files_duplicates", "files_scan"]"#), "{first:#?}");
         assert!(has(&first, r#"mcp_servers.agenticdisk.enabled_tools=["pc_overview", "pc_plan"]"#), "{first:#?}");
@@ -2051,9 +2202,9 @@ mod tests {
     #[test]
     fn env_expansion() {
         // SAFETY: o teste roda sozinho nesta variável, que nenhum outro teste lê.
-        unsafe { std::env::set_var("DOABLE_TEST_DIR", r"C:\x") };
-        assert_eq!(expand_env(r"%DOABLE_TEST_DIR%\bin"), r"C:\x\bin");
-        assert_eq!(expand_env(r"%NAO_EXISTE_DOABLE%\bin"), r"%NAO_EXISTE_DOABLE%\bin");
+        unsafe { std::env::set_var("OPENDOO_TEST_DIR", r"C:\x") };
+        assert_eq!(expand_env(r"%OPENDOO_TEST_DIR%\bin"), r"C:\x\bin");
+        assert_eq!(expand_env(r"%NAO_EXISTE_OPENDOO%\bin"), r"%NAO_EXISTE_OPENDOO%\bin");
         assert_eq!(expand_env("100%"), "100%");
     }
 
@@ -2086,7 +2237,7 @@ mod tests {
     fn codex_errors() {
         let raw = r#"{"type":"error","status":400,"error":{"message":"The 'x' model is not supported when using Codex with a ChatGPT account."}}"#;
         assert!(codex_error(raw).starts_with("The 'x' model"));
-        assert!(codex_error(raw).contains("Troque o modelo"));
+        assert!(codex_error(raw).contains("Switch the model"));
     }
 
     /// Roda um pedido de verdade em cada agente instalado, recusando toda permissão:
@@ -2094,9 +2245,9 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn real_agent_runs() {
-        let workspace = std::env::temp_dir().join("doable-agent-test");
+        let workspace = std::env::temp_dir().join("opendoo-agent-test");
         std::fs::create_dir_all(&workspace).unwrap();
-        let only = std::env::var("DOABLE_AGENTS").unwrap_or_else(|_| "antigravity,claude-code,opencode,codex".into());
+        let only = std::env::var("OPENDOO_AGENTS").unwrap_or_else(|_| "antigravity,claude-code,opencode,codex".into());
         for id in ALL {
             let name = serde_json::to_value(id).unwrap().as_str().unwrap().to_owned();
             if !only.split(',').any(|x| x == name) {
@@ -2108,13 +2259,13 @@ mod tests {
                 run_id: "teste".into(),
                 agent: id,
                 prompt:
-                    "Rode o comando 'Get-Date' no PowerShell e depois crie o arquivo doable-teste.txt com o texto oi. Responda em uma frase o que conseguiu."
+                    "Rode o comando 'Get-Date' no PowerShell e depois crie o arquivo opendoo-teste.txt com o texto oi. Responda em uma frase o que conseguiu."
                         .into(),
                 session: None,
                 mcps: vec![],
                 grant: vec![],
                 elevated: false,
-                model: std::env::var("DOABLE_MODEL").ok(),
+                model: std::env::var("OPENDOO_MODEL").ok(),
             };
             let denier = ctl.clone();
             // O que a pessoa lê: o texto chega em pedaços; `RunOutcome::text` só vem preenchido em alguns protocolos.
@@ -2153,8 +2304,8 @@ mod tests {
                 }
                 Err(e) => println!("  -> falhou: {e}"),
             }
-            println!("  arquivo criado: {}", workspace.join("doable-teste.txt").exists());
-            let _ = std::fs::remove_file(workspace.join("doable-teste.txt"));
+            println!("  arquivo criado: {}", workspace.join("opendoo-teste.txt").exists());
+            let _ = std::fs::remove_file(workspace.join("opendoo-teste.txt"));
         }
     }
 
@@ -2169,9 +2320,9 @@ mod tests {
             sys.refresh_processes(ProcessesToUpdate::All, true);
             sys.processes().iter().map(|(pid, p)| (pid.as_u32(), p.name().to_string_lossy().into_owned())).collect::<HashMap<_, _>>()
         };
-        let workspace = std::env::temp_dir().join("doable-agent-test");
+        let workspace = std::env::temp_dir().join("opendoo-agent-test");
         std::fs::create_dir_all(&workspace).unwrap();
-        let only = std::env::var("DOABLE_AGENTS").unwrap_or_else(|_| "antigravity,claude-code,opencode,codex".into());
+        let only = std::env::var("OPENDOO_AGENTS").unwrap_or_else(|_| "antigravity,claude-code,opencode,codex".into());
         let mut failures = vec![];
         for id in ALL {
             let name = serde_json::to_value(id).unwrap().as_str().unwrap().to_owned();
@@ -2189,7 +2340,7 @@ mod tests {
                 mcps: vec![],
                 grant: vec![],
                 elevated: false,
-                model: std::env::var("DOABLE_MODEL").ok(),
+                model: std::env::var("OPENDOO_MODEL").ok(),
             };
             let (first_tx, first_rx) = oneshot::channel::<()>();
             let first = Mutex::new(Some(first_tx));
@@ -2246,7 +2397,7 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn real_usage() {
-        let workspace = std::env::temp_dir().join("doable-usage-test");
+        let workspace = std::env::temp_dir().join("opendoo-usage-test");
         std::fs::create_dir_all(&workspace).unwrap();
         for id in [AgentId::ClaudeCode, AgentId::Codex, AgentId::Antigravity] {
             let Some(exe) = find_executable(id) else { continue };
@@ -2264,7 +2415,7 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn real_models() {
-        let workspace = std::env::temp_dir().join("doable-models-test");
+        let workspace = std::env::temp_dir().join("opendoo-models-test");
         std::fs::create_dir_all(&workspace).unwrap();
         for id in ALL {
             let Some(exe) = find_executable(id) else { continue };

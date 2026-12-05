@@ -6,6 +6,7 @@ import { ModeSetup } from "@/components/ModeSetup";
 import { Button } from "@/components/arc/button/button";
 import { actionById } from "@/data/catalog";
 import { modes, type ExecMode } from "@/data/connections";
+import { texts } from "@/i18n";
 import { navigate } from "@/lib/router";
 import { useCommands } from "@/state/commands";
 import { useDispatch } from "@/state/context";
@@ -19,7 +20,37 @@ const icons: Partial<Record<ExecMode, OtherOption["icon"]>> = {
 };
 
 /** Os outros jeitos de rodar ficam em "Mais opções": quem está começando escolhe pela conta que já tem. */
-const others: OtherOption[] = modes.filter(m => m.id !== "external").map(m => ({ id: m.id, name: m.name, summary: m.summary, icon: icons[m.id] }));
+const otherOptions = (): OtherOption[] => modes.filter(m => m.id !== "external").map(m => ({ id: m.id, name: m.name, summary: m.summary, icon: icons[m.id] }));
+
+const t = texts({
+  en: {
+    notNow: "Not now",
+    ready: "All set.",
+    readyLead: "How about a first test? It only looks at the computer, and nothing changes without your OK.",
+    tryNow: "Find out now",
+    goHome: "Go to home",
+    title: "The AI that actually gets things done.",
+    lead: "Connect the AI you already use. It handles tasks on your computer and asks your permission before changing anything.",
+  },
+  "pt-BR": {
+    notNow: "Agora não",
+    ready: "Tudo pronto.",
+    readyLead: "Que tal um primeiro teste? Ele só olha o computador, e nada muda sem você confirmar.",
+    tryNow: "Descobrir agora",
+    goHome: "Ir para o início",
+    title: "A IA que resolve de verdade.",
+    lead: "Conecte a IA que você já usa. Ela resolve tarefas no seu computador e pede a sua permissão antes de mudar algo.",
+  },
+  es: {
+    notNow: "Ahora no",
+    ready: "Todo listo.",
+    readyLead: "¿Qué tal una primera prueba? Solo revisa la computadora, y nada cambia sin que lo confirmes.",
+    tryNow: "Descubrir ahora",
+    goHome: "Ir al inicio",
+    title: "La IA que resuelve de verdad.",
+    lead: "Conecta la IA que ya usas. Resuelve tareas en tu computadora y te pide permiso antes de cambiar algo.",
+  },
+});
 
 /** O primeiro uso sugerido: uma ação de verdade (agenticdisk), que só lê e mostra o resultado em menos de um minuto. */
 const firstAction = actionById.get("analisar-pc");
@@ -32,6 +63,7 @@ export function Welcome({ onDone }: { onDone: () => void }) {
   const dispatch = useDispatch();
   const { runAction } = useCommands();
   const [connected, setConnected] = useState(false);
+  const s = t();
 
   const goHome = () => {
     navigate({ name: "home" });
@@ -44,7 +76,7 @@ export function Welcome({ onDone }: { onDone: () => void }) {
         <div className={styles.top}>
           <div className={styles.brand}>
             <span className={styles.mark} aria-hidden="true" />
-            Doable
+            OpenDoo
           </div>
           {!connected && (
             <button
@@ -55,7 +87,7 @@ export function Welcome({ onDone }: { onDone: () => void }) {
                 goHome();
               }}
             >
-              Agora não
+              {s.notNow}
             </button>
           )}
         </div>
@@ -64,9 +96,9 @@ export function Welcome({ onDone }: { onDone: () => void }) {
           <section className={styles.ready} aria-labelledby="ready">
             <header className={styles.hero}>
               <h1 id="ready" className={page.title}>
-                Tudo pronto.
+                {s.ready}
               </h1>
-              <p className={page.lead}>Que tal um primeiro teste? Ele só olha o computador, e nada muda sem você confirmar.</p>
+              <p className={page.lead}>{s.readyLead}</p>
             </header>
             {firstAction && (
               <div className={styles.first}>
@@ -85,24 +117,24 @@ export function Welcome({ onDone }: { onDone: () => void }) {
                     onDone();
                   }}
                 >
-                  Descobrir agora
+                  {s.tryNow}
                 </Button>
               )}
               <Button variant="ghost" onClick={goHome}>
-                Ir para o início
+                {s.goHome}
               </Button>
             </div>
           </section>
         ) : (
           <>
             <header className={styles.hero}>
-              <h1 className={page.title}>A IA que resolve de verdade.</h1>
-              <p className={page.lead}>Conecte a IA que você já usa. Ela resolve tarefas no seu computador e pede a sua permissão antes de mudar algo.</p>
+              <h1 className={page.title}>{s.title}</h1>
+              <p className={page.lead}>{s.lead}</p>
             </header>
 
             <AgentSetup
               onDone={() => setConnected(true)}
-              others={others}
+              others={otherOptions()}
               renderOther={id => <ModeSetup key={id} mode={id as ExecMode} onDone={() => setConnected(true)} />}
             />
           </>

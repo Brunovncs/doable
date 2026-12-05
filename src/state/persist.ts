@@ -1,8 +1,35 @@
 import { useSyncExternalStore } from "react";
+import { texts } from "@/i18n";
 import { STORAGE_KEY } from "./reducer";
 import { isActive } from "./runMachine";
 import { clearLoadDamage, loadDamage, onStoreChange, store } from "./storeRef";
 import type { AppState, ChatMessage, Run, RunMessage } from "./types";
+
+const t = texts({
+  en: {
+    damaged: "OpenDoo couldn't save your changes. What was already saved was kept.",
+    trimmed: "The history got too big to save in full: the oldest conversations won't show up when the app opens again.",
+    failed: "OpenDoo couldn't save your changes on this computer.",
+    full: "There's no space left to save your changes. Clearing the history in History frees up space.",
+    cut: "[cut to fit in storage]",
+  },
+  "pt-BR": {
+    damaged: "O OpenDoo não conseguiu guardar as suas mudanças. O que já estava salvo foi mantido.",
+    trimmed: "O histórico ficou grande demais para guardar inteiro: as conversas mais antigas não vão aparecer quando o app abrir de novo.",
+    failed: "O OpenDoo não conseguiu guardar as suas mudanças neste computador.",
+    full: "Não sobrou espaço para guardar as suas mudanças. Apagar o histórico em Histórico libera espaço.",
+    cut: "[cortado para caber no armazenamento]",
+  },
+  es: {
+    damaged: "OpenDoo no pudo guardar tus cambios. Lo que ya estaba guardado se mantuvo.",
+    trimmed: "El historial creció demasiado para guardarlo completo: las conversaciones más antiguas no van a aparecer cuando la app se abra de nuevo.",
+    failed: "OpenDoo no pudo guardar tus cambios en esta computadora.",
+    full: "No queda espacio para guardar tus cambios. Borrar el historial en Historial libera espacio.",
+    cut: "[recortado para caber en el almacenamiento]",
+  },
+});
+
+type Warning = "damaged" | "trimmed" | "failed" | "full";
 
 /** Onde fica uma cópia do salvo que não deu para ler inteiro, antes de o app gravar por cima dele. */
 const BACKUP_KEY = `${STORAGE_KEY}:copia-de-seguranca`;
@@ -67,7 +94,7 @@ function write(state: AppState): boolean {
   const damage = loadDamage();
   if (damage) {
     if (damage.raw === null || !backup(damage.raw)) {
-      setWarning("O Doable não conseguiu guardar as suas mudanças. O que já estava salvo foi mantido.");
+      setWarning("damaged");
       return false;
     }
     clearLoadDamage();
@@ -78,17 +105,17 @@ function write(state: AppState): boolean {
     try {
       localStorage.setItem(STORAGE_KEY, text);
       lastText = text;
-      setWarning(level.keepRuns < state.runs.length ? "O histórico ficou grande demais para guardar inteiro: as conversas mais antigas não vão aparecer quando o app abrir de novo." : null);
+      setWarning(level.keepRuns < state.runs.length ? "trimmed" : null);
       if (i > 0) console.warn(`Estado gravado com cortes (nível ${i}).`);
       return true;
     } catch (error) {
       if (!isQuota(error)) {
-        setWarning("O Doable não conseguiu guardar as suas mudanças neste computador.");
+        setWarning("failed");
         return false;
       }
     }
   }
-  setWarning("Não sobrou espaço para guardar as suas mudanças. Apagar o histórico em Histórico libera espaço.");
+  setWarning("full");
   return false;
 }
 
@@ -137,13 +164,13 @@ function pruneHistory(message: ChatMessage, limit: number): ChatMessage {
   return { ...message, content: cut(message.content, limit) };
 }
 
-const cut = (text: string, limit: number) => `${text.slice(0, limit)}\n[cortado para caber no armazenamento]`;
+const cut = (text: string, limit: number) => `${text.slice(0, limit)}\n${t().cut}`;
 
-/** Um aviso quando o app não consegue guardar tudo, para a barra lateral mostrar. */
-let warning: string | null = null;
+/** Um aviso quando o app não consegue guardar tudo, para a barra lateral mostrar. Vira texto só na hora de mostrar. */
+let warning: Warning | null = null;
 const warningListeners = new Set<() => void>();
 
-function setWarning(next: string | null) {
+function setWarning(next: Warning | null) {
   if (next === warning) return;
   warning = next;
   for (const listener of warningListeners) listener();
@@ -157,5 +184,6 @@ function onWarning(listener: () => void) {
 }
 
 export function useStorageWarning(): string | null {
-  return useSyncExternalStore(onWarning, () => warning);
+  const current = useSyncExternalStore(onWarning, () => warning);
+  return current && t()[current];
 }

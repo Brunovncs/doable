@@ -8,7 +8,7 @@ import { closeOpenMessages, patchMessage, type MessageEvent } from "./messageMac
 import { isActive, nextStatus, sealHistory, type RunEvent } from "./runMachine";
 import type { AgentConnection, AgentRunState, AppState, ApprovalMessage, ChatMessage, Connection, CustomCategory, InputMessage, LocalConfig, OpenRouterConfig, Run, RunMessage, RunStats, RunTrust, RunWait, Settings } from "./types";
 
-export const STORAGE_KEY = "doable:v2";
+export const STORAGE_KEY = "opendoo:v2";
 
 const byokIds = new Set<string>(byokProviders.map(p => p.value));
 
@@ -42,7 +42,7 @@ export const initialState: AppState = {
   installedMcps: [],
   runs: [],
   onboarded: false,
-  settings: { name: "", theme: "light", accent: "violet", checkUpdates: true },
+  settings: { name: "", theme: "dark", accent: "violet", checkUpdates: true },
   connection: {
     mode: null,
     openrouter: initialOpenRouter,
@@ -88,7 +88,7 @@ export type StoreAction =
   | { type: "disconnectMode"; mode: "openrouter" | "byok" }
   /** O custo que o OpenRouter informou numa resposta, somado ao gasto do mês. */
   | { type: "addSpend"; usd: number }
-  /** O modelo de um agente (escolhido pela pessoa ou sugerido pelo Doable ao conectar). */
+  /** O modelo de um agente (escolhido pela pessoa ou sugerido pelo OpenDoo ao conectar). */
   | { type: "setAgentModel"; agent: AgentId; model: string }
   /** Sai da tela de configuração sem conectar nada ("Agora não"). */
   | { type: "finishSetup" }
@@ -442,7 +442,7 @@ type SavedConnection = Omit<Partial<Connection>, "mode" | "openrouter" | "byok">
 
 /**
  * Versões antigas tinham o modo "Meu plano do ChatGPT" (simulado), que virou o Codex com o login do ChatGPT, o
- * "Agente do Doable" com planos (saiu: fica sem modo, e a tela de configuração aparece), e guardavam o agente externo
+ * "Agente do OpenDoo" com planos (saiu: fica sem modo, e a tela de configuração aparece), e guardavam o agente externo
  * como `{ agent, detected }`. O OpenRouter e a chave de API eram de demonstração (saldo inventado, chave não
  * guardada): sem `model`, voltam a desconectados, e quem os usava fica sem modo até conectar de verdade.
  */

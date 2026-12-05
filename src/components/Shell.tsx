@@ -3,6 +3,7 @@ import { Cpu, History, House, KeyRound, LayoutGrid, Plug, Route as RouteIcon, Se
 import { AgentLogo } from "@/components/agents/AgentLogo";
 import { UsageMenu } from "@/components/agents/UsageMenu";
 import { ThemeSwitch } from "@/components/arc/theme-switch/theme-switch";
+import { texts } from "@/i18n";
 import { href, type Route } from "@/lib/router";
 import { modeStatus } from "@/state/connection";
 import { useDispatch, useStoreSelector } from "@/state/context";
@@ -14,13 +15,61 @@ import type { Connection } from "@/state/types";
 import { UpdateNotice } from "@/update/UpdateNotice";
 import styles from "./Shell.module.css";
 
-const nav = [
-  { route: { name: "home" } as Route, label: "Início", short: "Início", icon: House, match: ["home"] },
-  { route: { name: "marketplace", tab: "acoes" } as Route, label: "Loja", short: "Loja", icon: Store, match: ["marketplace", "action", "collection"] },
-  { route: { name: "library" } as Route, label: "Minhas ações", short: "Ações", icon: LayoutGrid, match: ["library"] },
-  { route: { name: "history" } as Route, label: "Histórico", short: "Histórico", icon: History, match: ["history", "run"] },
-  { route: { name: "settings" } as Route, label: "Configurações", short: "Ajustes", icon: Settings, match: ["settings", "connect"] },
-];
+const t = texts({
+  en: {
+    home: "Home",
+    store: "Store",
+    library: "My actions",
+    libraryShort: "Actions",
+    history: "History",
+    settings: "Settings",
+    settingsShort: "Settings",
+    tagline: "The AI that gets things done",
+    main: "Main",
+    running: (n: number) => `${n} in progress`,
+    notConnected: "Not connected",
+    toggleTheme: "Switch theme",
+  },
+  "pt-BR": {
+    home: "Início",
+    store: "Loja",
+    library: "Minhas ações",
+    libraryShort: "Ações",
+    history: "Histórico",
+    settings: "Configurações",
+    settingsShort: "Ajustes",
+    tagline: "A IA que resolve de verdade",
+    main: "Principal",
+    running: (n: number) => `${n} em andamento`,
+    notConnected: "Não conectado",
+    toggleTheme: "Alternar tema",
+  },
+  es: {
+    home: "Inicio",
+    store: "Tienda",
+    library: "Mis acciones",
+    libraryShort: "Acciones",
+    history: "Historial",
+    settings: "Configuración",
+    settingsShort: "Ajustes",
+    tagline: "La IA que de verdad resuelve",
+    main: "Principal",
+    running: (n: number) => `${n} en curso`,
+    notConnected: "Sin conexión",
+    toggleTheme: "Cambiar tema",
+  },
+});
+
+const navItems = () => {
+  const s = t();
+  return [
+    { route: { name: "home" } as Route, label: s.home, short: s.home, icon: House, match: ["home"] },
+    { route: { name: "marketplace", tab: "acoes" } as Route, label: s.store, short: s.store, icon: Store, match: ["marketplace", "action", "collection"] },
+    { route: { name: "library" } as Route, label: s.library, short: s.libraryShort, icon: LayoutGrid, match: ["library"] },
+    { route: { name: "history" } as Route, label: s.history, short: s.history, icon: History, match: ["history", "run"] },
+    { route: { name: "settings" } as Route, label: s.settings, short: s.settingsShort, icon: Settings, match: ["settings", "connect"] },
+  ];
+};
 
 export function Shell({ route, children }: { route: Route; children: ReactNode }) {
   // Só o que a barra lateral mostra: assinar o estado inteiro a desenharia de novo a cada trecho do streaming.
@@ -30,6 +79,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
   const dispatch = useDispatch();
   const storageWarning = useStorageWarning();
   const main = useRef<HTMLElement>(null);
+  const s = t();
   // Com uma IA conectada, o botão abre o uso do plano; sem ela, leva à tela de conectar.
   const agent = connection.mode === "external" && modeStatus(connection) === "ready" ? agentById.get(connection.external.agent) : undefined;
 
@@ -44,13 +94,13 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
         <a className={styles.brand} href={href({ name: "home" })}>
           <span className={styles.mark} aria-hidden="true" />
           <span className={styles.brandText}>
-            <span className={styles.brandName}>Doable</span>
-            <span className={styles.tagline}>A IA que resolve de verdade</span>
+            <span className={styles.brandName}>OpenDoo</span>
+            <span className={styles.tagline}>{s.tagline}</span>
           </span>
         </a>
 
-        <nav className={styles.nav} aria-label="Principal">
-          {nav.map(item => {
+        <nav className={styles.nav} aria-label={s.main}>
+          {navItems().map(item => {
             const active = item.match.includes(route.name);
             const Icon = item.icon;
             return (
@@ -61,7 +111,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
                   {item.short}
                 </span>
                 {item.route.name === "history" && running > 0 && (
-                  <span className={styles.count} aria-label={`${running} em andamento`}>
+                  <span className={styles.count} aria-label={s.running(running)}>
                     {running}
                   </span>
                 )}
@@ -91,7 +141,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
               href={href({ name: "connect" })}
               aria-current={route.name === "connect" ? "page" : undefined}
               data-ready={modeStatus(connection) === "ready"}
-              title={modeStatus(connection) === "ready" ? undefined : "Não conectado"}
+              title={modeStatus(connection) === "ready" ? undefined : s.notConnected}
             >
               <ViaIcon connection={connection} />
               <span className={styles.agentName}>{shortVia(connection)}</span>
@@ -100,7 +150,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
           <ThemeSwitch
             theme={theme}
             iconOnly
-            label="Alternar tema"
+            label={s.toggleTheme}
             onThemeChange={next => dispatch({ type: "updateSettings", settings: { theme: next } })}
           />
         </div>

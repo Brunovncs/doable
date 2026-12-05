@@ -39,7 +39,7 @@ export function parse(hash: string): Route {
       return { name: "settings" };
     case "conectar":
       return { name: "connect" };
-    // Os planos do Doable saíram; um link antigo cai nas opções.
+    // Os planos do OpenDoo saíram; um link antigo cai nas opções.
     case "planos":
       return { name: "connect" };
     default:
